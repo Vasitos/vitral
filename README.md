@@ -218,3 +218,8 @@ git clone https://github.com/Vasitos/vitral && cd vitral && ./instalar.sh
 - Los fondos que no puedas publicar van en `propios/`: git no los sube, y `instalar.sh` también los instala.
 - **Publicar una versión:** sube `version` en `Cargo.toml`. Al llegar a `main`, GitHub Actions prueba, compila para Linux y
   Windows, y crea el tag y la release.
+
+## Licencia
+
+[GPL-3.0](LICENSE): puedes usarlo, cambiarlo y compartirlo. Si compartes una versión tuya, tiene que llevar esta misma
+licencia y su código.

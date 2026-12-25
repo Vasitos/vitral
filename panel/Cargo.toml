@@ -2,6 +2,7 @@
 name = "vitral-panel"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 
 [dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "wayland", "accesskit", "default_fonts"] }
