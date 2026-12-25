@@ -1,0 +1,9 @@
+name = "Music ring"
+group = "music"
+description = "A circle that pulses with the song"
+
+[[layer]]
+name = "Music ring"
+type = "effect"
+file = "ring.glsl"
+area = [610, 190, 700, 700]

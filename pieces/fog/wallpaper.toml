@@ -1,0 +1,8 @@
+name = "Fog"
+group = "weather"
+description = "Mist that passes in front"
+
+[[layer]]
+name = "Fog"
+type = "effect"
+file = "fog.glsl"

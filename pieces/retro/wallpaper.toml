@@ -1,0 +1,8 @@
+name = "Retro sunset"
+group = "backgrounds"
+description = "A sun, mountains and a moving grid"
+
+[[layer]]
+name = "Retro sunset"
+type = "effect"
+file = "retro.glsl"

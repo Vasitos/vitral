@@ -1,8 +1,8 @@
-//! Dibuja los `Quad` de la escena con OpenGL ES 3. Todo va con alfa premultiplicado.
+//! Draws the scene's `Quad`s with OpenGL ES 3. Everything uses premultiplied alpha.
 use crate::{
     asset::Asset,
     audio::Snapshot,
-    efecto::{self, Effect},
+    effect::{self, Effect},
     scene::{Paint, Quad, Scene},
 };
 use glow::HasContext;
@@ -10,8 +10,8 @@ use std::{collections::HashMap, sync::Arc};
 
 const BC3: u32 = 0x83F3; // COMPRESSED_RGBA_S3TC_DXT5_EXT
 
-const VERT: &str = r#"uniform vec4 u_view; // escala xy, desplazamiento xy
-uniform vec4 u_rect; // centro xy, mitad xy
+const VERT: &str = r#"uniform vec4 u_view; // scale xy, offset xy
+uniform vec4 u_rect; // center xy, half xy
 uniform float u_rot;
 uniform float u_mirror;
 out vec2 uv;
@@ -27,7 +27,7 @@ void main() {
 const FRAG: &str = r#"precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray u_tex;
-uniform float u_layer; // negativo: luz sin textura
+uniform float u_layer; // negative: light without a texture
 uniform vec4 u_color;
 uniform float u_add;
 in vec2 uv;
@@ -40,10 +40,10 @@ void main() {
         color = texture(u_tex, vec3(uv, u_layer));
     }
     color *= vec4(u_color.rgb * u_color.a, u_color.a);
-    color.a *= 1.0 - u_add; // sin alfa, la mezcla premultiplicada suma
+    color.a *= 1.0 - u_add; // without alpha, premultiplied blending adds
 }"#;
 
-/// Del fondo a la pantalla: escala y desplazamiento en píxeles.
+/// From wallpaper to screen: scale and offset in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     pub scale: f32,
@@ -52,7 +52,7 @@ pub struct View {
 }
 
 impl View {
-    /// Llena la pantalla sin deformar; recorta lo que sobre.
+    /// Fills the screen without distortion; crops what is left over.
     pub fn cover(size: [f32; 2], w: f32, h: f32) -> Self {
         let scale = (w / size[0]).max(h / size[1]);
         View { scale, x: (w - size[0] * scale) / 2., y: (h - size[1] * scale) / 2. }
@@ -67,7 +67,7 @@ impl View {
     }
 }
 
-/// Un programa de la tarjeta gráfica con lo que recibe siempre.
+/// A graphics card program with the inputs it always takes.
 struct Program {
     id: glow::Program,
     /// u_view, u_rect, u_rot, u_mirror, u_layer, u_color, u_add
@@ -87,7 +87,7 @@ impl Program {
                     error = gl.get_shader_info_log(s);
                 }
                 gl.attach_shader(id, s);
-                // Se borra junto con el programa.
+                // Deleted together with the program.
                 gl.delete_shader(s);
             }
             if error.is_empty() {
@@ -108,7 +108,7 @@ pub struct Gfx {
     gl: Arc<glow::Context>,
     vao: glow::VertexArray,
     main: Program,
-    /// Un programa por cada código distinto, para no compilar de nuevo al mover un control.
+    /// One program per distinct source, so moving a control does not compile again.
     effects: HashMap<String, Program>,
     version: &'static str,
     s3tc: bool,
@@ -116,7 +116,7 @@ pub struct Gfx {
 
 impl Gfx {
     pub fn new(gl: Arc<glow::Context>) -> Result<Self, String> {
-        // El motor usa OpenGL ES; la ventana del panel puede traer el de escritorio.
+        // The engine uses OpenGL ES; the panel window may bring the desktop one.
         let version = if gl.version().is_embedded { "300 es" } else { "330 core" };
         let head = format!("#version {version}\n");
         let main = Program::new(&gl, &(head.clone() + VERT), &(head + FRAG))?;
@@ -125,13 +125,13 @@ impl Gfx {
         Ok(Gfx { gl, vao, main, effects: HashMap::new(), version, s3tc })
     }
 
-    /// Compila los efectos que falten y suelta los que ya no se usan. El que falla no se dibuja; los demás sí.
+    /// Compiles missing effects and drops unused ones. One that fails is not drawn; the others are.
     pub fn prepare(&mut self, effects: &[Effect]) -> Result<(), String> {
         let mut result = Ok(());
         for e in effects {
             if !self.effects.contains_key(&e.source) {
                 let vert = format!("#version {}\n{VERT}", self.version);
-                let program = Program::new(&self.gl, &vert, &efecto::shader(&e.source, self.version)).map_err(|m| format!("{}:\n{m}", e.name));
+                let program = Program::new(&self.gl, &vert, &effect::shader(&e.source, self.version)).map_err(|m| format!("{}:\n{m}", e.name));
                 match program {
                     Ok(p) => drop(self.effects.insert(e.source.clone(), p)),
                     Err(e) => result = Err(e),
@@ -149,7 +149,7 @@ impl Gfx {
         result
     }
 
-    /// Sube todas las imágenes a la tarjeta y suelta la copia en memoria.
+    /// Uploads every image to the card and drops the copy in memory.
     pub fn load(&mut self, scene: &mut Scene) -> Result<Vec<glow::Texture>, String> {
         self.prepare(&scene.effects)?;
         let mut all = Vec::new();
@@ -166,7 +166,7 @@ impl Gfx {
         Ok(all)
     }
 
-    /// Vuelve a subir los textos que cambiaron, como la hora.
+    /// Uploads again the texts that changed, like the time.
     pub fn refresh(&self, scene: &mut Scene, tex: &mut [glow::Texture]) -> Result<(), String> {
         for i in std::mem::take(&mut scene.changed) {
             let new = self.upload(&scene.assets[i], scene.sharp)?;
@@ -176,14 +176,14 @@ impl Gfx {
         Ok(())
     }
 
-    /// `sharp`: al agrandar se ven los píxeles en vez de suavizarse.
+    /// `sharp`: when enlarged, pixels stay visible instead of being smoothed.
     pub fn upload(&self, a: &Asset, sharp: bool) -> Result<glow::Texture, String> {
         let gl = &self.gl;
         let (w, h, n) = (a.crop[2] as i32, a.crop[3] as i32, a.layers as i32);
         unsafe {
             let limit = gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE).min(16384);
             if w > limit || h > limit {
-                return Err(format!("imagen de {w}x{h}, el máximo es {limit}"));
+                return Err(tr!("{0}x{1} image, the maximum is {2}", w, h, limit));
             }
             let tex = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(tex));
@@ -214,7 +214,7 @@ impl Gfx {
             }
             match gl.get_error() {
                 glow::NO_ERROR => Ok(tex),
-                e => Err(format!("la tarjeta gráfica rechazó una imagen (error {e:#x})")),
+                e => Err(format!("the graphics card rejected an image (error {e:#x})")),
             }
         }
     }
@@ -231,13 +231,13 @@ impl Gfx {
         }
     }
 
-    /// `scene` es de donde salen los efectos; sin ella solo hay imágenes y luces.
+    /// `scene` is where the effects come from; without it there are only images and lights.
     pub fn draw(&self, v: View, w: f32, h: f32, tex: &[glow::Texture], quads: &[Quad], scene: Option<(&Scene, &Snapshot)>) {
         let gl = &self.gl;
         let view = [2. * v.scale / w, -2. * v.scale / h, 2. * v.x / w - 1., 1. - 2. * v.y / h];
         let mut current = None;
         unsafe {
-            // El editor dibuja dentro de la ventana de egui, que deja todo a su manera.
+            // The editor draws inside egui's window, which leaves everything its own way.
             gl.bind_vertex_array(Some(self.vao));
             gl.active_texture(glow::TEXTURE0);
             gl.enable(glow::BLEND);
@@ -275,12 +275,13 @@ impl Gfx {
                             _ => gl.uniform_1_f32_slice(at.as_ref(), v),
                         }
                     };
-                    set("tiempo", &[scene.time]);
-                    set("tamano", &[q.half[0] * 2., q.half[1] * 2.]);
-                    set("pulso", &[e.since]);
-                    set("bandas", &audio.bars);
-                    for (name, v) in [("graves", audio.bass), ("medios", audio.mid), ("agudos", audio.treble), ("volumen", audio.level), ("golpe", audio.hit())] {
-                        set(name, &[v]);
+                    let own = |name| effect::uniform(&e.source, name);
+                    set(own("time"), &[scene.time]);
+                    set(own("size"), &[q.half[0] * 2., q.half[1] * 2.]);
+                    set(own("since"), &[e.since]);
+                    set(own("bands"), &audio.bars);
+                    for (name, v) in [("bass", audio.bass), ("mids", audio.mid), ("treble", audio.treble), ("volume", audio.level), ("beat", audio.hit())] {
+                        set(own(name), &[v]);
                     }
                     e.values.iter().for_each(|(name, v)| set(name, v));
                 }
@@ -296,8 +297,8 @@ impl Gfx {
         }
     }
 
-    /// `vitral foto`: entrega el último instante, o con `all` también los de antes, 15 por segundo.
-    pub fn foto(
+    /// `vitral snapshot`: returns the last instant, or with `all` the earlier ones too, 15 per second.
+    pub fn snapshot(
         &mut self, mut scene: Scene, audio: impl Fn(f64) -> Snapshot, secs: f32, click: Option<([f32; 2], f32)>, all: bool,
         mut save: impl FnMut(i32, i32, Vec<u8>) -> Result<(), String>,
     ) -> Result<(), String> {
@@ -327,7 +328,7 @@ impl Gfx {
         Ok(())
     }
 
-    /// Dibuja fuera de pantalla y devuelve los píxeles (para `vitral foto`).
+    /// Draws off screen and returns the pixels (for `vitral snapshot`).
     pub fn offscreen(&self, w: i32, h: i32, paint: impl FnOnce()) -> Result<Vec<u8>, String> {
         let gl = &self.gl;
         unsafe {
@@ -339,7 +340,7 @@ impl Gfx {
             paint();
             let mut px = vec![0; (w * h * 4) as usize];
             gl.read_pixels(0, 0, w, h, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(&mut px)));
-            // OpenGL entrega la imagen de abajo hacia arriba.
+            // OpenGL returns the image bottom up.
             Ok(px.chunks_exact((w * 4) as usize).rev().flatten().copied().collect())
         }
     }

@@ -1,11 +1,19 @@
 [Desktop Entry]
 Type=Application
 Name=Vitral
-GenericName=Fondos de pantalla animados
-Comment=Elige, crea y comparte fondos animados
+GenericName=Animated wallpapers
+GenericName[es]=Fondos de pantalla animados
+GenericName[pt]=Papéis de parede animados
+GenericName[fr]=Fonds d'écran animés
+GenericName[de]=Animierte Hintergründe
+Comment=Choose, create and share animated wallpapers
+Comment[es]=Elige, crea y comparte fondos animados
+Comment[pt]=Escolha, crie e compartilhe papéis de parede animados
+Comment[fr]=Choisissez, créez et partagez des fonds animés
+Comment[de]=Animierte Hintergründe wählen, erstellen und teilen
 Exec=vitral-panel %f
 Icon=vitral
 Categories=Settings;DesktopSettings;
-Keywords=wallpaper;fondo;pantalla;animado;tapiz;
+Keywords=wallpaper;background;animated;live;fondo;pantalla;fond;Hintergrund;papel;
 MimeType=application/x-vitral;
 StartupWMClass=vitral

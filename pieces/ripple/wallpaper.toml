@@ -1,0 +1,16 @@
+name = "Ripple on click"
+group = "interactive"
+description = "A dot that sends out rings"
+
+[[layer]]
+name = "Ripple"
+type = "effect"
+file = "ripple.glsl"
+area = [660, 240, 600, 600]
+event = "ripple"
+
+[[layer]]
+name = "Where to click"
+type = "button"
+zone = [900, 480, 120, 120]
+emits = "ripple"

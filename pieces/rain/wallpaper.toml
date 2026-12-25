@@ -1,0 +1,8 @@
+name = "Rain"
+group = "weather"
+description = "Falls harder when the music rises"
+
+[[layer]]
+name = "Rain"
+type = "effect"
+file = "rain.glsl"

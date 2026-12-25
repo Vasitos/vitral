@@ -1,4 +1,5 @@
-//! Escucha lo que suena en el PC (no el micrófono) y saca bandas, tempo y golpes.
+//! Listens to what the PC is playing (not the microphone) and extracts bands, tempo and beats.
+use crate::platform::{Os, Sound};
 use std::{
     collections::VecDeque,
     f32::consts::TAU,
@@ -10,13 +11,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-const RATE: f32 = 22050.;
-const HOP: usize = 256;
+pub const RATE: f32 = 22050.;
+pub const HOP: usize = 256;
 const HOPS_PER_SEC: f32 = RATE / HOP as f32;
 const HISTORY: usize = 512;
 pub const BARS: usize = 16;
 
-/// Lo que ve la escena. Bandas de 0 a 1, relativas al volumen reciente.
+/// What the scene sees. Bands from 0 to 1, relative to the recent volume.
 #[derive(Clone, Copy, Debug)]
 pub struct Snapshot {
     pub bass: f32,
@@ -26,7 +27,7 @@ pub struct Snapshot {
     pub music: bool,
     pub energetic: bool,
     pub bpm: f32,
-    /// De grave a aguda, de 0 a 1.
+    /// From low to high, 0 to 1.
     pub bars: [f32; BARS],
     beats: f64,
     at: Instant,
@@ -39,24 +40,24 @@ impl Default for Snapshot {
 }
 
 impl Snapshot {
-    /// Golpes contados hasta ahora; la parte decimal es la posición dentro del golpe.
+    /// Beats counted so far; the fraction is the position within the beat.
     pub fn beats(&self) -> f64 {
         self.beats + self.at.elapsed().as_secs_f64().min(1.) * self.bpm as f64 / 60.
     }
 
-    /// Un pulso por golpe: 1 al caer, y se apaga enseguida.
+    /// One pulse per beat: 1 when it lands, fading right away.
     pub fn hit(&self) -> f32 {
         if self.music { (-(self.beats().fract() as f32) * 5.).exp() * self.level.sqrt() } else { 0. }
     }
 
-    /// Valores inventados, para `vitral foto` y para probar en el editor.
+    /// Made-up values, for `vitral snapshot` and for trying things in the editor.
     pub fn fake(music: bool, energetic: bool, beats: f64) -> Self {
         let v = if music { 0.8 } else { 0. };
         let wave = |i: usize| v * (0.55 + 0.45 * (beats as f32 * (1.9 + i as f32 * 0.13) + i as f32 * 1.7).sin()) * (1. - i as f32 * 0.025);
         Snapshot { bass: v, mid: v, treble: v, level: v, music, energetic, beats, bars: std::array::from_fn(wave), ..Default::default() }
     }
 
-    /// Si PipeWire dejó de mandar datos no hay nada sonando.
+    /// If PipeWire stopped sending data, nothing is playing.
     fn fresh(self) -> Self {
         if self.at.elapsed() < Duration::from_millis(500) {
             return self;
@@ -65,23 +66,41 @@ impl Snapshot {
     }
 }
 
+/// Where each system leaves what it hears.
 #[derive(Default)]
-struct Shared {
+pub struct Ear {
     now: Mutex<Snapshot>,
-    #[cfg(unix)]
-    child: Mutex<Option<std::process::Child>>,
+    analyzer: Mutex<Analyzer>,
     stop: AtomicBool,
+    interrupt: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
-/// Escucha mientras exista; al soltarlo deja de grabar.
-pub struct Listener(Arc<Shared>);
+impl Ear {
+    pub fn push(&self, hop: &[f32; HOP]) {
+        let mut an = self.analyzer.lock().unwrap();
+        an.push(hop);
+        *self.now.lock().unwrap() = an.snapshot();
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    /// `f` ends a recording that is waiting for sound. If nobody is listening any more, it runs right away.
+    pub fn on_stop(&self, f: impl FnOnce() + Send + 'static) {
+        let mut interrupt = self.interrupt.lock().unwrap();
+        if self.stopped() { f() } else { *interrupt = Some(Box::new(f)) }
+    }
+}
+
+/// Listens for as long as it exists; dropping it stops the recording.
+pub struct Listener(Arc<Ear>);
 
 impl Drop for Listener {
     fn drop(&mut self) {
         self.0.stop.store(true, Ordering::Relaxed);
-        #[cfg(unix)]
-        if let Some(child) = &mut *self.0.child.lock().unwrap() {
-            let _ = child.kill();
+        if let Some(f) = self.0.interrupt.lock().unwrap().take() {
+            f();
         }
     }
 }
@@ -89,13 +108,14 @@ impl Drop for Listener {
 impl Listener {
     pub fn start() -> Self {
         let me = Listener(Arc::default());
-        let shared = me.0.clone();
+        let ear = me.0.clone();
         thread::spawn(move || {
-            // Un mismo problema se cuenta una vez, no en cada intento.
+            // The same problem is reported once, not on every retry.
             let mut told = String::new();
-            while !shared.stop.load(Ordering::Relaxed) {
-                let result = capture(&shared);
-                if shared.stop.load(Ordering::Relaxed) {
+            while !ear.stopped() {
+                *ear.analyzer.lock().unwrap() = Analyzer::default();
+                let result = Os::capture(&ear);
+                if ear.stopped() {
                     return;
                 }
                 if let Some(e) = result.err().filter(|e| *e != told) {
@@ -113,9 +133,8 @@ impl Listener {
     }
 }
 
-/// Junta muestras hasta la frecuencia que usa el análisis.
-#[cfg(any(windows, test))]
-struct Reducer {
+/// Averages samples down to the rate the analysis uses.
+pub struct Reducer {
     ratio: f32,
     turn: f32,
     sum: f32,
@@ -123,14 +142,13 @@ struct Reducer {
     hop: Vec<f32>,
 }
 
-#[cfg(any(windows, test))]
 impl Reducer {
-    fn new(rate: f32) -> Self {
+    pub fn new(rate: f32) -> Self {
         Reducer { ratio: RATE / rate, turn: 0., sum: 0., count: 0., hop: Vec::new() }
     }
 
-    /// `frame` trae un valor por canal. Devuelve un tramo cuando se completa.
-    fn push(&mut self, frame: &[f32]) -> Option<[f32; HOP]> {
+    /// `frame` has one value per channel. Returns a chunk when one is complete.
+    pub fn push(&mut self, frame: &[f32]) -> Option<[f32; HOP]> {
         self.sum += frame.iter().sum::<f32>() / frame.len().max(1) as f32;
         self.count += 1.;
         self.turn += self.ratio;
@@ -146,78 +164,6 @@ impl Reducer {
     }
 }
 
-/// En Windows, grabar de una salida de sonido entrega lo que suena en ella.
-#[cfg(windows)]
-fn capture(shared: &Arc<Shared>) -> Result<(), String> {
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-    let find = || cpal::default_host().default_output_device().ok_or("no hay salida de sonido".to_string());
-    let id = |d: &cpal::Device| d.id().map(|i| i.to_string()).unwrap_or_default();
-    let device = find()?;
-    let config = device.default_output_config().map_err(|e| e.to_string())?;
-    let channels = config.channels().max(1) as usize;
-    let (mut an, mut reducer) = (Analyzer::default(), Reducer::new(config.sample_rate() as f32));
-    let (tx, broken) = std::sync::mpsc::channel();
-    let to = shared.clone();
-    let hear = move |data: &[f32], _: &cpal::InputCallbackInfo| {
-        for hop in data.chunks_exact(channels).filter_map(|f| reducer.push(f)) {
-            an.push(&hop);
-            *to.now.lock().unwrap() = an.snapshot();
-        }
-    };
-    let fail = move |e: cpal::Error| drop(tx.send(e.to_string()));
-    let stream = device.build_input_stream(config.config(), hear, fail, None).map_err(|e| e.to_string())?;
-    stream.play().map_err(|e| e.to_string())?;
-    while !shared.stop.load(Ordering::Relaxed) {
-        if let Ok(e) = broken.recv_timeout(Duration::from_secs(2)) {
-            return Err(e);
-        }
-        // Cambió la salida, por ejemplo al conectar unos audífonos.
-        if find().is_ok_and(|now| id(&now) != id(&device)) {
-            return Ok(());
-        }
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn capture(shared: &Shared) -> Result<(), String> {
-    use rustix::process::{Signal, set_parent_process_death_signal};
-    use std::{
-        io::Read,
-        os::unix::process::CommandExt,
-        process::{Child, Command, Stdio},
-    };
-    // node.passive deja que la tarjeta de sonido se duerma cuando nadie más la usa.
-    let props = "{ stream.capture.sink=true node.passive=true node.name=vitral media.name=vitral }";
-    let mut record = Command::new("pw-record");
-    // Que no quede grabando si vitral se cierra de golpe.
-    unsafe { record.pre_exec(|| Ok(set_parent_process_death_signal(Some(Signal::TERM))?)) };
-    let mut child = record
-        .args(["-P", props, "--raw", "--format=f32", "--rate=22050", "--channels=1", "--latency=20ms", "-"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("pw-record: {e}"))?;
-    let mut out = child.stdout.take().unwrap();
-    *shared.child.lock().unwrap() = Some(child);
-    if shared.stop.load(Ordering::Relaxed) {
-        // Se soltó justo mientras arrancaba.
-        shared.child.lock().unwrap().as_mut().map(Child::kill);
-    }
-    let mut an = Analyzer::default();
-    let mut buf = [0u8; HOP * 4];
-    while out.read_exact(&mut buf).is_ok() {
-        let mut hop = [0f32; HOP];
-        for (s, b) in hop.iter_mut().zip(buf.chunks_exact(4)) {
-            *s = f32::from_le_bytes(b.try_into().unwrap());
-        }
-        an.push(&hop);
-        *shared.now.lock().unwrap() = an.snapshot();
-    }
-    let mut child = shared.child.lock().unwrap().take().unwrap();
-    let _ = child.kill();
-    Err(format!("pw-record terminó ({:?}), reintento en 5 s", child.wait()))
-}
-
 #[derive(Default)]
 struct Band {
     env: f32,
@@ -226,7 +172,7 @@ struct Band {
 }
 
 impl Band {
-    /// Devuelve cuánto subió de golpe la banda (para detectar los golpes).
+    /// Returns how much the band jumped (used to detect beats).
     fn push(&mut self, rms: f32) -> f32 {
         self.env = if rms > self.env { rms } else { self.env + (rms - self.env) * 0.12 };
         self.peak = (self.peak * 0.9985).max(self.env).max(0.004);
@@ -241,7 +187,7 @@ impl Band {
     }
 }
 
-/// Deja pasar solo lo que está cerca de una frecuencia.
+/// Lets through only what is close to one frequency.
 #[derive(Default)]
 struct Filter {
     k: [f32; 3],
@@ -265,7 +211,7 @@ impl Filter {
             (self.x, self.y) = ([x, self.x[0]], [y, self.y[0]]);
             sum += y * y;
         }
-        // En silencio los restos se vuelven tan chicos que frenan al procesador.
+        // In silence the leftovers get so small that they slow the processor down.
         if sum < 1e-12 {
             self.y = [0.; 2];
         }
@@ -274,7 +220,7 @@ impl Filter {
 }
 
 struct Analyzer {
-    /// De 50 Hz a 9 kHz, repartidas como las oye la gente.
+    /// From 50 Hz to 9 kHz, spaced the way people hear them.
     bars: [Filter; BARS],
     lp: [f32; 3],
     bands: [Band; 4],
@@ -286,7 +232,7 @@ struct Analyzer {
     punch: f32,
     energetic: bool,
     bpm: f32,
-    /// Corrección de velocidad para alinearse con el golpe sin dar saltos.
+    /// Speed correction to line up with the beat without jumping.
     nudge: f32,
     beats: f64,
 }
@@ -340,7 +286,7 @@ impl Analyzer {
             self.onsets.pop_front();
         }
 
-        // Fuerte = suena alto para lo que viene sonando y además el ritmo pega. Con histéresis.
+        // Loud = high for what has been playing, and the rhythm hits too. With hysteresis.
         self.loud += (rms[3] - self.loud) * 0.008;
         self.loudest = (self.loudest * 0.9997).max(self.loud).max(0.004);
         self.punch += (rise[0] - self.punch) * 0.004;
@@ -387,7 +333,7 @@ impl Analyzer {
         }
         self.bpm = best.0;
 
-        // Hace cuántos saltos cayó el último golpe.
+        // How many hops ago the last beat landed.
         let period = HOPS_PER_SEC * 60. / self.bpm;
         let end = (h.len() - 1) as f32;
         let hit = |ago: f32| (0..).map(|k| end - ago - k as f32 * period).take_while(|&p| p >= 0.).map(at).sum::<f32>();
@@ -418,7 +364,7 @@ impl Analyzer {
 mod tests {
     use super::*;
 
-    /// Bombo de 60 Hz en cada golpe con un colchón suave de fondo.
+    /// A 60 Hz kick on every beat with a soft pad behind it.
     fn play(an: &mut Analyzer, bpm: f32, secs: f32, gain: f32) -> f32 {
         let period = RATE * 60. / bpm;
         let hops = (secs * HOPS_PER_SEC) as usize;
@@ -435,8 +381,8 @@ mod tests {
     }
 
     #[test]
-    fn baja_la_frecuencia_sin_perder_el_tono() {
-        // Un segundo de 440 Hz en estéreo a 48 kHz.
+    fn resampling_keeps_the_tone() {
+        // One second of 440 Hz in stereo at 48 kHz.
         let mut r = Reducer::new(48000.);
         let out: Vec<f32> = (0..48000).filter_map(|i| r.push(&[(TAU * 440. * i as f32 / 48000.).sin(); 2])).flatten().collect();
         assert!((out.len() as f32 - RATE).abs() <= HOP as f32, "{}", out.len());
@@ -445,20 +391,20 @@ mod tests {
     }
 
     #[test]
-    fn sigue_el_tempo_y_la_fase() {
+    fn follows_tempo_and_phase() {
         for bpm in [90., 128., 150.] {
             let mut an = Analyzer::default();
             let phase = play(&mut an, bpm, 14., 0.5);
-            assert!((an.bpm - bpm).abs() < 2., "esperaba {bpm}, salió {}", an.bpm);
+            assert!((an.bpm - bpm).abs() < 2., "expected {bpm}, got {}", an.bpm);
             let error = an.beats.fract() as f32 - phase;
             let error = (error - error.round()).abs();
-            assert!(error < 0.15, "fase corrida {error} a {bpm} bpm");
+            assert!(error < 0.15, "phase off by {error} at {bpm} bpm");
             assert!(an.snapshot().music);
         }
     }
 
     #[test]
-    fn cada_tono_enciende_su_banda() {
+    fn every_tone_lights_its_band() {
         for (f, want) in [(60., 0..3), (700., 6..9), (6000., 13..16)] {
             let mut an = Analyzer::default();
             for h in 0..200 {
@@ -466,28 +412,28 @@ mod tests {
             }
             let loud: Vec<f32> = an.bars.iter().map(|b| b.band.env).collect();
             let best = (0..BARS).max_by(|&a, &b| loud[a].total_cmp(&loud[b])).unwrap();
-            assert!(want.contains(&best), "{f} Hz encendió la {best}");
+            assert!(want.contains(&best), "{f} Hz lit up {best}");
             assert!(an.snapshot().bars.iter().all(|v| (0. ..=1.).contains(v)));
         }
     }
 
     #[test]
-    fn silencio_y_bajones() {
+    fn silence_and_drops() {
         let mut an = Analyzer::default();
         play(&mut an, 128., 3., 0.);
         assert!(!an.snapshot().music);
         play(&mut an, 128., 6., 0.6);
         play(&mut an, 128., 8., 0.06);
-        assert!(an.snapshot().music && !an.snapshot().energetic, "pegada {}", an.punch);
+        assert!(an.snapshot().music && !an.snapshot().energetic, "punch {}", an.punch);
         play(&mut an, 128., 3., 0.);
         assert_eq!(an.snapshot().bass, 0.);
     }
 
-    /// Para afinar con una canción: ffmpeg -i tema.mp3 -ac 1 -ar 22050 -f f32le tema.raw
-    /// VITRAL_AUDIO=tema.raw cargo test -- --ignored --nocapture cancion
+    /// To tune with a song: ffmpeg -i song.mp3 -ac 1 -ar 22050 -f f32le song.raw
+    /// VITRAL_AUDIO=song.raw cargo test -- --ignored --nocapture song
     #[test]
-    #[ignore = "necesita VITRAL_AUDIO"]
-    fn cancion() {
+    #[ignore = "needs VITRAL_AUDIO"]
+    fn song() {
         let raw = std::fs::read(std::env::var("VITRAL_AUDIO").unwrap()).unwrap();
         let mut an = Analyzer::default();
         for (n, buf) in raw.chunks_exact(HOP * 4).enumerate() {
@@ -496,7 +442,7 @@ mod tests {
             if n % 172 == 171 {
                 let s = an.snapshot();
                 let secs = n as f32 / HOPS_PER_SEC;
-                println!("{secs:5.1}s bpm {:5.1} volumen {:.2} pegada {:.3} {} graves {:.2} medios {:.2} agudos {:.2}", s.bpm, an.loud / an.loudest, an.punch, if s.energetic { "FUERTE" } else { "suave " }, s.bass, s.mid, s.treble);
+                println!("{secs:5.1}s bpm {:5.1} volume {:.2} punch {:.3} {} bass {:.2} mids {:.2} treble {:.2}", s.bpm, an.loud / an.loudest, an.punch, if s.energetic { "LOUD" } else { "soft" }, s.bass, s.mid, s.treble);
             }
         }
     }

@@ -4,222 +4,243 @@
 
 # Vitral
 
-**Fondos de pantalla animados que siguen la música y responden al ratón.**<br>
-Para Linux con Wayland y para Windows. Hecho en Rust para gastar poco.
+**Animated wallpapers that follow the music and respond to the mouse.**<br>
+For Linux with Wayland and for Windows. Written in Rust to use very little.
 
-[![Descargar](https://img.shields.io/github/v/release/Vasitos/vitral?label=descargar&color=6c63ff)](https://github.com/Vasitos/vitral/releases/latest)
-[![Pruebas](https://github.com/Vasitos/vitral/actions/workflows/vitral.yml/badge.svg)](https://github.com/Vasitos/vitral/actions/workflows/vitral.yml)
+[![Download](https://img.shields.io/github/v/release/Vasitos/vitral?label=download&color=6c63ff)](https://github.com/Vasitos/vitral/releases/latest)
+[![Tests](https://github.com/Vasitos/vitral/actions/workflows/vitral.yml/badge.svg)](https://github.com/Vasitos/vitral/actions/workflows/vitral.yml)
 
-<img src="docs/gif/lago.gif" width="820" alt="Una aurora verde y azul se mueve sobre un lago con montañas y pinos">
+<img src="docs/gif/lake.gif" width="820" alt="A green and blue aurora moves over a lake with mountains and pine trees">
 
 </div>
 
-## Los fondos que trae
+## The wallpapers it comes with
 
 | | |
 |---|---|
-| <img src="docs/gif/cometa.gif" alt="Un caballo azul con estrellas galopa de noche por un hipódromo"><br>**Cometa, carrera nocturna.** Trota en silencio, galopa con la música y salta con un clic. | <img src="docs/gif/cyberpunk.gif" alt="Un sol de neón con la hora encima y barras que se mueven con la música"><br>**Noche cyberpunk.** La hora, la fecha y barras que siguen la música. |
-| <img src="docs/gif/ciudad.gif" alt="Edificios con ventanas de colores bajo la lluvia"><br>**Ciudad bajo la lluvia.** Las ventanas suben como un ecualizador. Clic en el cielo para un relámpago. | <img src="docs/gif/santuario.gif" alt="Un torii rojo frente a la luna, con pétalos y farolitos en el agua"><br>**Santuario de los pétalos.** Los farolitos siguen la música. Clic en el torii para una lluvia de pétalos. |
-| <img src="docs/gif/medusas.gif" alt="Medusas que brillan en el fondo del mar"><br>**Medusas.** Cada una se enciende con una parte de la música. Clic en el agua para encenderlas todas. | <img src="docs/gif/agujero-negro.gif" alt="Un agujero negro con su disco de luz girando"><br>**Agujero negro.** El disco brilla con los graves. Clic en el centro para un destello. |
+| <img src="docs/gif/comet.gif" alt="A blue horse with stars gallops through a racecourse at night"><br>**Comet, night race.** Trots in silence, gallops with the music and jumps when clicked. | <img src="docs/gif/cyberpunk.gif" alt="A neon sun with the time above it and bars that move with the music"><br>**Cyberpunk night.** The time, the date and bars that follow the music. |
+| <img src="docs/gif/city.gif" alt="Buildings with colored windows in the rain"><br>**City in the rain.** The windows rise like an equalizer. Click the sky for lightning. | <img src="docs/gif/shrine.gif" alt="A red torii in front of the moon, with petals and lanterns on the water"><br>**Shrine of petals.** The lanterns follow the music. Click the torii for a shower of petals. |
+| <img src="docs/gif/jellyfish.gif" alt="Jellyfish glowing at the bottom of the sea"><br>**Jellyfish.** Each one lights up with a part of the music. Click the water to light them all. | <img src="docs/gif/black-hole.gif" alt="A black hole with its disk of light spinning"><br>**Black hole.** The disk glows with the bass. Click the center for a flash. |
 
-Y arriba, **Lago de aurora**: la aurora crece con la música. Clic en el cielo para estrellas fugaces y en el agua para ondas.
+And at the top, **Aurora lake**: the aurora grows with the music. Click the sky for shooting stars and the water for ripples.
 
-## Instalar
+## Install
 
-### Windows 10 y 11
+Everything is in the [latest release](https://github.com/Vasitos/vitral/releases/latest).
 
-1. Descarga `vitral-windows-x86_64.zip` de la [última versión](https://github.com/Vasitos/vitral/releases/latest).
-2. Descomprímelo donde quieras dejarlo y abre `vitral-panel.exe`. El fondo se enciende solo la primera vez.
+### Windows 10 and 11
 
-El programa no está firmado, así que Windows puede preguntar antes de abrirlo: «Más información» y luego «Ejecutar de
-todas formas». Para que arranque con el equipo, actívalo en **Ajustes**. Para quitarlo, apaga el fondo y ese ajuste, y
-borra la carpeta; tus fondos quedan en `%APPDATA%\vitral`.
+| File | What it is for |
+|---|---|
+| `vitral-windows-x86_64.exe` | The usual one: installs it for you, without an administrator |
+| `vitral-windows-x86_64.msi` | Installs it for every user of the computer |
+| `vitral-windows-x86_64.zip` | Without installing: unzip it and open `vitral-panel.exe` |
+
+The programs are not signed, so Windows may ask before opening them: “More info” and then “Run anyway”. To start it with
+the computer, turn that on in **Settings**. It is removed like any other program; your wallpapers stay in `%APPDATA%\vitral`.
 
 ### Linux
 
-Funciona en Wayland con KDE Plasma, Hyprland, Sway y otros que tengan `wlr-layer-shell`. GNOME no lo tiene.
+It works on Wayland with KDE Plasma, Hyprland, Sway and others that have `wlr-layer-shell`. GNOME does not have it.
 
-```bash
-curl -LO https://github.com/Vasitos/vitral/releases/latest/download/vitral-linux-x86_64.tar.gz
-tar -xzf vitral-linux-x86_64.tar.gz && ./Vitral/instalar.sh
-```
+| Distribution | Command, after downloading the file |
+|---|---|
+| Debian 12+, Ubuntu 22.04+, Mint | `sudo apt install ./vitral-linux-x86_64.deb` |
+| Fedora | `sudo dnf install ./vitral-linux-x86_64.rpm` |
+| Arch, Manjaro, CachyOS | `sudo pacman -U vitral-linux-x86_64.pkg.tar.zst` |
+| Any other | `tar -xzf vitral-linux-x86_64.tar.gz && ./Vitral/install.sh` |
 
-Usa systemd, PipeWire (`pw-record`), `playerctl`, `gio`, y para elegir archivos `kdialog` o `zenity`.
-`./Vitral/instalar.sh --quitar` lo desinstala.
+Then open **Vitral** from the menu: the first time, the wallpaper turns on by itself. To have it start with your session, turn
+that on in **Settings** (`install.sh` already does).
 
-Al actualizar se reemplazan los fondos y piezas que trae Vitral, nunca los tuyos aunque se llamen igual.
+Vitral uses systemd, PipeWire (`pw-record`), `playerctl`, `gio`, and `kdialog` or `zenity` to choose files. `install.sh` installs
+only for your user, and `install.sh --uninstall` removes it: do that before changing to a package, or your user's copy will keep running.
+
+Updating replaces the wallpapers and pieces that come with Vitral, never yours, even if they have the same name.
+
+## Languages
+
+English, Spanish, Portuguese, French and German. Vitral uses the one of your system; to choose another, go to **Settings**.
 
 ## Panel
 
-<img src="docs/panel.png" alt="El panel de Vitral con las miniaturas de los fondos instalados">
+<img src="docs/panel.png" alt="The Vitral panel with thumbnails of the installed wallpapers">
 
-Busca **Vitral** en el menú de aplicaciones, o abre `vitral-panel`:
+Look for **Vitral** in the application menu, or open `vitral-panel`:
 
-- **Fondos:** cambia con un clic, crea, edita y comparte, o quita uno (va a la papelera).
-- **Rendimiento:** consumo en vivo, fluidez (15, 30 o 60 cuadros), brillo, y cuándo detenerse: al jugar o cuando
-  el procesador o la gráfica pasan del límite que elijas.
-- **Ajustes:** música, clics, iconos, monitores y arranque con la sesión.
+- **Wallpapers:** change it with one click, create, edit and share, or remove one (it goes to the trash).
+- **Performance:** live usage, smoothness (15, 30 or 60 frames), brightness, and when to pause: while gaming, or when the
+  processor or the graphics card go over the limit you choose.
+- **Settings:** language, music, clicks, icons, monitors and starting with the session.
 
-El panel es un programa aparte: al cerrarlo deja de gastar y el fondo sigue igual.
+The panel is a separate program: once closed it uses nothing, and the wallpaper stays the same.
 
-**Límites:** el motor puede usar como máximo medio núcleo y 512 MB de memoria (1 GB en Windows, que cuenta ahí parte de
-la memoria de video). El sistema los hace cumplir aunque un fondo salga mal.
+**Limits:** the engine can use at most half a core and 512 MB of memory (1 GB on Windows, which counts part of the video
+memory there). The system enforces them even if a wallpaper goes wrong.
 
-## Crear un fondo
+## Create a wallpaper
 
-<img src="docs/editor.png" alt="El editor con la lista de capas, la vista previa y los ajustes del fondo">
+<img src="docs/editor.png" alt="The editor with the list of layers, the preview and the settings of the wallpaper">
 
-**Crear** abre el editor; el lápiz de cada tarjeta edita ese fondo. Los que trae Vitral se abren como una copia tuya.
+**Create** opens the editor; the pencil on each card edits that wallpaper. The ones that come with Vitral open as a copy of yours.
 
-1. **Agregar** pone una capa: tu imagen o GIF, texto, un reloj, lluvia, barras de música, confeti y más.
-2. Arrástrala en la vista previa, agrándala desde las esquinas, y cambia el resto a la derecha.
-3. **Probar** deja usar el fondo como en el escritorio, con la música que elijas al lado.
-4. **Poner de fondo** lo guarda y lo pone.
+1. **Add** puts in a layer: your image or GIF, text, a clock, rain, music bars, confetti and more.
+2. Drag it in the preview, resize it from the corners, and change the rest on the right.
+3. **Try it** lets you use the wallpaper as on the desktop, with the music you choose next to it.
+4. **Set as wallpaper** saves it and puts it on.
 
-| Tecla | Qué hace |
+| Key | What it does |
 |---|---|
-| Ctrl+Z, Ctrl+Mayús+Z | Deshacer y rehacer |
-| Ctrl+S, Ctrl+D, Supr | Guardar, duplicar la capa, eliminarla |
-| Flechas (con Mayús, de a 10) | Mover la capa |
-| Mayús al arrastrar una esquina | Deformar, o mantener la proporción si la capa se deforma sola |
+| Ctrl+Z, Ctrl+Shift+Z | Undo and redo |
+| Ctrl+S, Ctrl+D, Del | Save, duplicate the layer, delete it |
+| Arrows (with Shift, 10 at a time) | Move the layer |
+| Shift while dragging a corner | Stretch, or keep the proportions if the layer stretches by itself |
 
-El editor no conserva los comentarios de un `fondo.toml` escrito a mano: la primera vez deja la versión
-original al lado, en `fondo.antes.toml`.
+The editor does not keep the comments of a `wallpaper.toml` written by hand: the first time, it leaves the original
+next to it, in `wallpaper.before.toml`.
 
-## Compartir un fondo
+## Share a wallpaper
 
-El botón de compartir de cada tarjeta guarda el fondo en un solo archivo `.vitral`. Quien lo reciba lo abre
-con **Abrir archivo** en el panel, o en Linux también con doble clic. Lleva solo lo que el fondo usa, sin tu nombre ni fechas.
+The share button on each card saves the wallpaper in a single `.vitral` file. Whoever receives it opens it with a
+double click, or with **Open file** in the panel. It carries only what the wallpaper uses, without your name or dates.
 
-Al abrir uno, Vitral rechaza lo que no sea de un fondo: programas, enlaces, rutas fuera de su carpeta, más de
-1 GB descomprimido o que necesite más memoria que la del motor (512 MB). Comparte solo arte que
-puedas compartir.
+When opening one, Vitral rejects whatever does not belong in a wallpaper: programs, links, paths outside its folder, more than
+1 GB unpacked, or needing more memory than the engine has (512 MB). Share only art that you are allowed to share.
 
-## Agregar cosas al editor
+## Add things to the editor
 
-**Una pieza** es una carpeta en `~/.local/share/vitral/piezas/` (en Windows, `%APPDATA%\vitral\piezas`) con el mismo formato que un fondo, y aparece sola
-en «Agregar». El botón de la pieza de rompecabezas guarda como pieza la capa elegida. A mano, el `fondo.toml` puede
-llevar además `descripcion` y `grupo` (`fondos`, `clima`, `musica`, `interactivo`, `texto` o `mias`). Al usarla se
-copia al fondo, así que cambiar la pieza después no lo daña.
+**A piece** is a folder in `~/.local/share/vitral/pieces/` (on Windows, `%APPDATA%\vitral\pieces`) with the same format as a
+wallpaper, and it shows up by itself in “Add”. The puzzle piece button saves the chosen layer as a piece. By hand, its
+`wallpaper.toml` can also have `description` and `group` (`backgrounds`, `weather`, `music`, `interactive`, `text` or `mine`).
+Using it copies it into the wallpaper, so changing the piece later does not break it.
 
-**Un efecto** es un archivo `.glsl` que calcula el color de cada punto. «Efecto con código» abre uno de ejemplo
-y muestra los cambios y los errores mientras escribes:
+**An effect** is a `.glsl` file that computes the color of each point. “Effect with code” opens an example and shows the
+changes and the errors while you type:
 
 ```glsl
-uniform float velocidad; // 0..3 = 1 Velocidad
-uniform vec3 tinte;      // color = 0.55 0.45 1.0 Color
+uniform float speed; // 0..3 = 1 Speed
+uniform vec3 tint;   // color = 0.55 0.45 1.0 Color
 
-vec4 efecto(vec2 uv) {   // uv va de 0 a 1; devuelve color y opacidad
-    return vec4(tinte, graves * (0.5 + 0.5 * sin(uv.x * 9.0 + tiempo * velocidad)));
+vec4 effect(vec2 uv) {   // uv goes from 0 to 1; returns color and opacity
+    return vec4(tint, bass * (0.5 + 0.5 * sin(uv.x * 9.0 + time * speed)));
 }
 ```
 
-Cada `uniform` con ese comentario (mínimo..máximo = valor y nombre) sale como un control en el editor. Ya vienen dados
-`tiempo`, `tamano`, `graves`, `medios`, `agudos`, `volumen`, `golpe`, `bandas[16]` y `pulso` (segundos desde la
-última señal). Un efecto no puede leer archivos ni ejecutar programas, pero uno mal hecho sí puede cargar la gráfica:
-usa solo piezas de gente en la que confíes.
+Each `uniform` with that comment (minimum..maximum = value and name) becomes a control in the editor. These are already there:
+`time`, `size`, `bass`, `mids`, `treble`, `volume`, `beat`, `bands[16]` and `since` (seconds since the last signal). An effect
+cannot read files or run programs, but a badly made one can load the graphics card: use only pieces from people you trust.
 
-## Usar desde la terminal
+## Use it from the terminal
 
 ```
-vitral lista              fondos instalados
-vitral usar <fondo>       cambia de fondo al momento
-vitral agregar foto.jpg   crea un fondo con una imagen o un GIF, o instala un .vitral
-vitral compartir <fondo> x.vitral   guarda un fondo en un solo archivo
-vitral foto <fondo> x.png musica    prueba un fondo sin ponerlo
+vitral list               installed wallpapers
+vitral use <wallpaper>    changes the wallpaper right away
+vitral add photo.jpg      makes a wallpaper from an image or a GIF, or installs a .vitral
+vitral share <wallpaper> x.vitral     saves a wallpaper in a single file
+vitral snapshot <wallpaper> x.png music    tries a wallpaper without putting it on
 ```
 
-Los ajustes están en `~/.config/vitral/config.toml` (en Windows, `%APPDATA%\vitral\config.toml`) y se aplican al guardar:
+The settings are in `~/.config/vitral/config.toml` (on Windows, `%APPDATA%\vitral\config.toml`) and apply when saved:
 
-| Ajuste | Por defecto | Qué hace |
+| Setting | Default | What it does |
 |---|---|---|
-| `fondo` | `"lago"` | Nombre de la carpeta del fondo |
-| `fps` | `30` | Cuadros por segundo como máximo, de 5 a 60 |
-| `brillo` | `1.0` | De 0.2 a 1.0 |
-| `pausar_en_juegos` | `true` | Se detiene con algo a pantalla completa (en Linux, solo en Plasma) |
-| `pausar_con_carga` | `true` | Se detiene cuando el equipo está ocupado y vuelve solo cuando se desocupa |
-| `limite_cpu`, `limite_gpu` | `85` | Desde qué porcentaje se detiene, de 20 a 100 |
-| `musica`, `clics`, `iconos` | `true` | Reaccionar a la música, a los clics, y mostrar los iconos (este solo en Linux) |
-| `monitores_apagados` | `[]` | Por ejemplo `["DP-3"]`, o `["DISPLAY2"]` en Windows |
+| `language` | `""` | `en`, `es`, `pt`, `fr` or `de`; empty is the one of the system |
+| `wallpaper` | `"lake"` | Name of the wallpaper's folder |
+| `fps` | `30` | Frames per second at most, from 5 to 60 |
+| `brightness` | `1.0` | From 0.2 to 1.0 |
+| `pause_in_games` | `true` | Pauses with something fullscreen (on Linux, only in Plasma) |
+| `pause_on_load` | `true` | Pauses when the computer is busy and comes back by itself when it is not |
+| `cpu_limit`, `gpu_limit` | `85` | The percentage at which it pauses, from 20 to 100 |
+| `music`, `clicks`, `icons` | `true` | React to the music, to clicks, and show the icons (this one only on Linux) |
+| `disabled_monitors` | `[]` | For example `["DP-3"]`, or `["DISPLAY2"]` on Windows |
 
-En Linux los iconos salen de `~/Desktop`, en el monitor de la posición 0,0; doble clic para abrir. En Windows los sigue
-mostrando Windows, y un clic en un icono también le llega al fondo.
+On Linux the icons come from `~/Desktop`, on the monitor at position 0,0; double click to open. On Windows they are still
+shown by Windows, and a click on an icon also reaches the wallpaper.
 
-El uso de la gráfica se mide en NVIDIA, y en Linux también en AMD.
+Graphics usage is measured on NVIDIA, and on Linux also on AMD.
 
-Con `pausar_con_carga`, Vitral mide cada 2 segundos. Se detiene tras 2 medidas altas seguidas y vuelve
-tras 3 que estén 10 puntos por debajo del límite, así no parpadea. Detenido no dibuja ni escucha la música.
-Un clic en el fondo lo despierta 30 segundos, salvo que haya algo a pantalla completa.
+With `pause_on_load`, Vitral measures every 2 seconds. It pauses after 2 high readings in a row and comes back after 3 that are
+10 points below the limit, so it does not flicker. While paused it neither draws nor listens to the music. A click on the
+wallpaper wakes it for 30 seconds, unless something is fullscreen.
 
-## El formato por dentro
+## The format inside
 
-El editor escribe este archivo, y también se puede escribir a mano. Crea `~/.local/share/vitral/fondos/<nombre>/fondo.toml` (en Windows, `%APPDATA%\vitral\fondos`). Al guardarlo, Vitral recarga solo.
-Las imágenes pueden ser PNG, SVG, `.tpz` (animaciones, desde un GIF) o `.tira` (un PNG con cuadros cuadrados en fila).
-Con `pixelado = true` al inicio del archivo, el pixel art se agranda sin suavizarse:
+The editor writes this file, and it can also be written by hand. Create `~/.local/share/vitral/wallpapers/<name>/wallpaper.toml`
+(on Windows, `%APPDATA%\vitral\wallpapers`). Vitral reloads by itself when you save it. Images can be PNG, SVG, `.tpz`
+(animations, from a GIF) or `.strip` (a PNG with square frames in a row). With `pixelated = true` at the top of the file,
+pixel art is enlarged without smoothing:
 
 ```bash
-vitral importar baile.gif baile.tpz --quitar-huecos
-vitral importar cuadros/ baile.tpz      # una carpeta de SVG, un cuadro cada uno
+vitral import dance.gif dance.tpz --remove-holes
+vitral import frames/ dance.tpz      # a folder of SVG files, one frame each
 ```
 
 ```toml
-nombre = "Mi fondo"
-tamano = [1920, 1080]        # lienzo; se adapta a cada pantalla
+name = "My wallpaper"
+size = [1920, 1080]          # canvas; it adapts to each screen
 
-[[capa]]                     # las capas se dibujan en orden
-tipo = "imagen"
-archivo = "fondo.png"
+[[layer]]                    # layers are drawn in order
+type = "image"
+file = "background.png"
 
-[[capa]]
-tipo = "personaje"
+[[layer]]
+type = "character"
 x = 300
 y = 200
-ancho = 1300
-zona = [770, 250, 380, 650]  # dónde se le hace clic: x, y, ancho, alto
-estado = [
-  { cuando = "reposo", archivo = "quieta.tpz" },
-  { cuando = "musica", archivo = "baile.tpz", golpes = 2 },  # una vuelta cada 2 golpes
-  { cuando = "clic", archivo = "saludo.tpz" },
+width = 1300
+zone = [770, 250, 380, 650]  # where it is clicked: x, y, width, height
+state = [
+  { when = "rest", file = "still.tpz" },
+  { when = "music", file = "dance.tpz", beats = 2 },  # one loop every 2 beats
+  { when = "click", file = "wave.tpz" },
 ]
 ```
 
-| `tipo` | Qué hace | Campos |
+| `type` | What it does | Fields |
 |---|---|---|
-| `imagen` | Imagen o animación | `archivo`, `area`, `sumar` (como luz), `base`, `fuerza`, `con`, `correr` (píxeles por segundo, se repite sin fin), `salto` y `latir` (con cada golpe), `flotar` (píxeles y segundos), `giro`, `girar` (grados por segundo), `desde_nivel` |
-| `efecto` | Código GLSL | `archivo`, `area`, `ajustes` (un valor por `uniform`), `sumar`, `base`, `fuerza`, `con`, `evento`, `desde_nivel` |
-| `texto` | Texto, fecha u hora | `texto`, `reloj` (`texto` es un formato de `strftime`), `x`, `y`, `alto`, `alinear`, `color`, `letra`, `grosor`, `borde`, `latir`, `base`, `fuerza`, `con`, `desde_nivel` |
-| `luz` | Resplandor | `centro`, `radio`, `color`, `base`, `fuerza`, `con`, `desde_nivel` |
-| `personaje` | Animaciones por estado | `x`, `y`, `ancho`, `zona`, `rebote`, `vaiven`, `emite`, `baja_cada`, `mareo`, `estado` |
-| `objeto` | Algo que salta al hacerle clic y pasa a su imagen siguiente | `archivos`, `area`, `giro`, `salto`, `emite` |
-| `particulas` | Notas, chispas, etc. | `archivos`, `origen`, `dispersion`, `por_segundo`, `siempre` (también en silencio), `por_golpe`, `vida`, `velocidad`, `angulo`, `abanico`, `gravedad`, `vaiven`, `tamano` (alto), `colores`, `seguir`, `evento`, `por_evento`, `retraso`, `dura` |
-| `carrera` | Corredoras que compiten; una carpeta por cada una | `carpeta`, `corredores`, `carriles`, `escala`, `velocidad`, `largo`, `salida`, `meta`, `sombra`, `polvo`, `animo`, `tablero`, `tablero_en`, `emite`. Cada carpeta lleva las tiras `espera`, `lista`, `correr`, `sprint`, `habilidad`, `tropiezo`, `victoria`, `saludo`, `cansada` y `llanto` |
-| `boton` | Zona con acción | `zona`, `accion`: `pausar-musica` o `siguiente-cancion`, `emite` |
+| `image` | Image or animation | `file`, `area`, `add` (as light), `base`, `strength`, `react`, `scroll` (pixels per second, repeats endlessly), `jump` and `pulse` (on every beat), `float` (pixels and seconds), `tilt`, `spin` (degrees per second), `from_level` |
+| `effect` | GLSL code | `file`, `area`, `settings` (a value for each `uniform`), `add`, `base`, `strength`, `react`, `event`, `from_level` |
+| `text` | Text, date or time | `text`, `clock` (`text` is a `strftime` format), `x`, `y`, `height`, `align`, `color`, `font`, `weight`, `outline`, `pulse`, `base`, `strength`, `react`, `from_level` |
+| `light` | Glow | `center`, `radius`, `color`, `base`, `strength`, `react`, `from_level` |
+| `character` | Animations for each state | `x`, `y`, `width`, `zone`, `bounce`, `sway`, `emits`, `level_down_every`, `wobble`, `state` |
+| `object` | Something that jumps when clicked and moves to its next image | `files`, `area`, `tilt`, `jump`, `emits` |
+| `particles` | Notes, sparks, etc. | `files`, `origin`, `spread`, `per_second`, `always` (also in silence), `per_beat`, `life`, `speed`, `angle`, `fan`, `gravity`, `sway`, `size` (height), `colors`, `follow`, `event`, `per_event`, `delay`, `duration` |
+| `race` | Runners that compete; one folder for each | `folder`, `runners`, `lanes`, `scale`, `speed`, `length`, `start`, `finish`, `shadow`, `dust`, `cheer`, `board`, `board_at`, `emits`. Each folder has the strips `wait`, `ready`, `run`, `sprint`, `skill`, `stumble`, `victory`, `greeting`, `tired` and `crying` |
+| `button` | Area with an action | `zone`, `action`: `pause-music` or `next-track`, `emits` |
 
-- Cualquier capa acepta `nombre` (el que muestra el editor) y `oculta = true`.
-- `cuando`: `reposo` (obligatorio), `encima`, `musica`, `energia`, `clic`. Repetir uno alterna entre ellos.
-- `emite = "algo"` avisa al hacer clic. Responden los estados `clic` y las partículas que tengan `evento = "algo"`.
-- `sostener`: segundos que un estado se queda en su último cuadro; `repetir`: vueltas que da.
-- `nivel`: el estado solo vale en ese nivel (se empieza en 0). Varios `clic` con el mismo `evento` y
-  `nivel` se encadenan en orden, y `pasa_a = [6, 7]` lleva a otro nivel, al azar si hay varios.
-- `cuando = "entrar"`: lo que hace solo al llegar a su `nivel`. No se puede interrumpir.
-- `con`: `graves`, `medios`, `agudos`, `volumen`, `golpe` o `vela`. La opacidad es `base + fuerza × valor`.
+- Any layer accepts `name` (the one the editor shows) and `hidden = true`.
+- `when`: `rest` (required), `hover`, `music`, `energy`, `click`. Repeating one alternates between them.
+- `emits = "something"` sends a signal when clicked. The `click` states and the particles that have `event = "something"` respond.
+- `hold`: seconds a state stays on its last frame; `repeat`: loops it makes.
+- `level`: the state only counts at that level (it starts at 0). Several `click` with the same `event` and `level` follow one
+  another in order, and `next = [6, 7]` goes to another level, at random if there are several.
+- `when = "enter"`: what it does by itself on reaching its `level`. It cannot be interrupted.
+- `react`: `bass`, `mids`, `treble`, `volume`, `beat` or `candle`. The opacity is `base + strength × value`.
 
-## Desarrollo
+Up to 0.1.0 this format was in Spanish (`fondo.toml`, `[[capa]]`, `vec4 efecto`). Those wallpapers still work, and the editor
+saves them in the new one.
 
-Compilar e instalar desde el código, en Linux (hace falta Rust; el fondo `cometa` se dibuja con `python3`):
+## Development
+
+To build and install from the source code on Linux (it needs Rust; the `comet` wallpaper is drawn with `python3`):
 
 ```bash
-git clone https://github.com/Vasitos/vitral && cd vitral && ./instalar.sh
+git clone https://github.com/Vasitos/vitral && cd vitral && ./install.sh
 ```
 
-- `cargo test --workspace` corre las pruebas. El diseño está en [docs/diseno.md](docs/diseno.md).
-- Para que el editor muestre un campo nuevo del motor, agrégalo a la lista de su capa en `panel/src/campos.rs`.
-- `docs/gifs.sh` vuelve a hacer los GIF de esta página.
-- Los fondos que no puedas publicar van en `propios/`: git no los sube, y `instalar.sh` también los instala.
-- **Publicar una versión:** sube `version` en `Cargo.toml`. Al llegar a `main`, GitHub Actions prueba, compila para Linux y
-  Windows, y crea el tag y la release.
+- `cargo test --workspace` runs the tests. The design is in [docs/design.md](docs/design.md).
+- **What changes between systems** lives only in `src/platform/` and `panel/src/platform/`, behind the same traits. The tests
+  fail if a system does not fulfil them or if something of one system ends up outside those folders, and nothing is published
+  until they pass on Linux and on Windows. [How to add another system](docs/design.md#systems).
+- **Texts** go in English inside `tr!("…")`, and their translations in `languages/`. A test tells which ones are missing. To add
+  a language, copy one of those files and add it to the list in `src/i18n.rs`.
+- For the editor to show a new field of the engine, add it to the list of its layer in `panel/src/fields.rs`.
+- `docs/gifs.sh` makes the GIFs of this page again.
+- Wallpapers you cannot publish go in `private/`: git ignores it, and `install.sh` installs them too.
+- **To publish a version:** raise `version` in both `Cargo.toml`. When it reaches `main`, GitHub Actions tests it, builds the packages
+  for Linux and Windows, installs each one to check it, and creates the tag and the release.
 
-## Licencia
+## License
 
-[GPL-3.0](LICENSE): puedes usarlo, cambiarlo y compartirlo. Si compartes una versión tuya, tiene que llevar esta misma
-licencia y su código.
+[GPL-3.0](LICENSE): you can use it, change it and share it. If you share a version of yours, it must carry this same
+license and its code.

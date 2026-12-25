@@ -1,0 +1,28 @@
+name = "Star with confetti"
+group = "interactive"
+description = "Jumps when clicked and throws confetti"
+
+[[layer]]
+name = "Confetti"
+type = "particles"
+files = ["paper.svg"]
+origin = [960, 540]
+spread = 60
+event = "confetti"
+per_event = 60
+life = 2.6
+speed = 620
+angle = 90
+fan = 200
+gravity = 700
+sway = 40
+size = [14, 28]
+colors = [[1.0, 0.45, 0.55], [1.0, 0.85, 0.35], [0.45, 0.85, 1.0], [0.6, 1.0, 0.6], [0.8, 0.6, 1.0]]
+
+[[layer]]
+name = "Star"
+type = "object"
+files = ["star.svg"]
+area = [860, 440, 200, 200]
+jump = 60
+emits = "confetti"

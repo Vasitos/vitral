@@ -1,0 +1,8 @@
+name = "Snow"
+group = "weather"
+description = "Flakes at different distances"
+
+[[layer]]
+name = "Snow"
+type = "effect"
+file = "snow.glsl"

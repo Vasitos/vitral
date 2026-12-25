@@ -1,0 +1,8 @@
+name = "Living gradient"
+group = "backgrounds"
+description = "Three colors that blend slowly"
+
+[[layer]]
+name = "Living gradient"
+type = "effect"
+file = "gradient.glsl"

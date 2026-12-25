@@ -1,9 +1,0 @@
-nombre = "Barras de música"
-grupo = "musica"
-descripcion = "Lo que suena, de grave a agudo"
-
-[[capa]]
-nombre = "Barras de música"
-tipo = "efecto"
-archivo = "barras.glsl"
-area = [160, 760, 1600, 260]

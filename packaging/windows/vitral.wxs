@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The .msi: for every user of the computer, and for whoever manages several. See the build steps in the workflow. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi" xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+  <Product Id="*" Name="Vitral" Language="1033" Version="$(var.Version)" Manufacturer="Vasitos" UpgradeCode="3F1B7C64-2A0D-4D0B-8E57-5C9A6E21D7F3">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" Description="Animated wallpapers that follow the music" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Vitral is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="vitral.ico" SourceFile="$(var.Dir)\vitral.ico" />
+    <Property Id="ARPPRODUCTICON" Value="vitral.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Vasitos/vitral" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Vitral" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+    <!-- The wallpaper has no window to close, so it is ended before its files are replaced or removed. -->
+    <util:CloseApplication Id="Engine" Target="vitral.exe" CloseMessage="no" TerminateProcess="0" RebootPrompt="no" />
+    <util:CloseApplication Id="Panel" Target="vitral-panel.exe" CloseMessage="yes" Timeout="5" TerminateProcess="0" RebootPrompt="no" />
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="Shortcut" Guid="B2C5E0A1-7D43-4E6B-A1F0-94D8E3C27B15" Win64="yes">
+        <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="Vitral" Target="[INSTALLDIR]vitral-panel.exe" Icon="vitral.ico" WorkingDirectory="INSTALLDIR" />
+        <RegistryValue Root="HKCU" Key="Software\Vitral" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="FileType" Guid="5E9D4F87-1C36-4A92-B7E8-D06A2F5B3C41" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\Classes\.vitral" Type="string" Value="Vitral.Wallpaper" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Vitral.Wallpaper\DefaultIcon" Type="string" Value="[INSTALLDIR]vitral.ico" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Vitral.Wallpaper\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]vitral-panel.exe&quot; &quot;%1&quot;" />
+      </Component>
+    </DirectoryRef>
+    <Feature Id="All" Title="Vitral">
+      <ComponentGroupRef Id="Files" />
+      <ComponentRef Id="Shortcut" />
+      <ComponentRef Id="FileType" />
+    </Feature>
+  </Product>
+</Wix>

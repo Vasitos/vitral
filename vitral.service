@@ -1,17 +1,18 @@
 [Unit]
-Description=Fondo de pantalla animado vitral
+Description=Vitral animated wallpaper
 PartOf=graphical-session.target
 After=graphical-session.target
 StartLimitIntervalSec=60
 StartLimitBurst=5
 
 [Service]
-ExecStart=%h/.local/bin/vitral
+# install.sh changes this to the user's own folder.
+ExecStart=/usr/bin/vitral
 Restart=on-failure
 RestartSec=3
-# Lo que abras desde los iconos sigue vivo aunque vitral se reinicie.
+# What you open from the icons stays alive even if vitral restarts.
 KillMode=process
-# Topes del sistema: pase lo que pase, vitral no puede saturar el PC.
+# System limits: whatever happens, vitral cannot overload the computer.
 CPUQuota=50%
 MemoryHigh=384M
 MemoryMax=512M

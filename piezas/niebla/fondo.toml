@@ -1,8 +1,0 @@
-nombre = "Niebla"
-grupo = "clima"
-descripcion = "Bruma que cruza por delante"
-
-[[capa]]
-nombre = "Niebla"
-tipo = "efecto"
-archivo = "niebla.glsl"

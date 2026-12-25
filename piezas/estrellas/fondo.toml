@@ -1,8 +1,0 @@
-nombre = "Estrellas"
-grupo = "fondos"
-descripcion = "Un cielo que titila con los agudos"
-
-[[capa]]
-nombre = "Estrellas"
-tipo = "efecto"
-archivo = "estrellas.glsl"

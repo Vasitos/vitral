@@ -1,6 +1,7 @@
 /target
-# Fondos tuyos que no se pueden publicar, por ejemplo con arte de un juego.
+# Your own wallpapers that cannot be published, for example with art from a game.
+/private/
 /propios/
-# Lo dibuja dibujar.py al instalar.
-/fondos/cometa/*.svg
-/fondos/cometa/*.tpz
+# Drawn by draw.py when building.
+/wallpapers/comet/*.svg
+/wallpapers/comet/*.tpz

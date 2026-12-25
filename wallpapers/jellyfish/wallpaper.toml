@@ -1,0 +1,46 @@
+name = "Jellyfish"
+size = [1920, 1080]
+
+[[layer]]
+name = "Sea"
+type = "effect"
+file = "jellyfish.glsl"
+event = "touch"
+
+[[layer]]
+name = "Bubbles"
+type = "particles"
+files = ["bubble.svg"]
+origin = [960, 1100]
+spread = [1800, 40]
+per_second = 1.5
+always = true
+life = 11
+speed = 105
+angle = 90
+fan = 16
+sway = 26
+size = [8, 26]
+colors = [[0.7, 0.95, 1.0]]
+
+[[layer]]
+name = "Click bubbles"
+type = "particles"
+files = ["bubble.svg"]
+origin = [960, 720]
+spread = [760, 220]
+event = "touch"
+per_event = 26
+life = 6
+speed = 190
+angle = 90
+fan = 60
+sway = 30
+size = [10, 44]
+colors = [[0.7, 0.95, 1.0], [1.0, 0.75, 0.95]]
+
+[[layer]]
+name = "Click the water: they light up"
+type = "button"
+zone = [560, 260, 800, 560]
+emits = "touch"

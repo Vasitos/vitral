@@ -1,0 +1,19 @@
+name = "Fireflies"
+group = "weather"
+description = "Little lights drifting around"
+
+[[layer]]
+name = "Fireflies"
+type = "particles"
+files = ["glow.svg"]
+origin = [960, 700]
+spread = [1900, 620]
+per_second = 9
+always = true
+life = 6
+speed = 26
+angle = 90
+fan = 300
+sway = 34
+size = [16, 40]
+colors = [[1.0, 0.92, 0.45], [0.75, 1.0, 0.5]]

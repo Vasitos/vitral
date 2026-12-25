@@ -1,9 +1,13 @@
-//! Un fondo: lee `fondo.toml` y decide qué se dibuja en cada cuadro. No sabe de ventanas ni de OpenGL.
+//! A wallpaper: reads `wallpaper.toml` and decides what is drawn on each frame. Knows nothing about windows or OpenGL.
 use crate::{
     asset::{Asset, text_image},
     audio::Snapshot,
-    carrera::{Def as RaceDef, Race},
-    efecto::{self, Control, Effect},
+    race::{Def as RaceDef, Race},
+    bundled,
+    effect::{self, Control, Effect},
+    i18n,
+    legacy::{manifest_file, read_manifest},
+    platform::{Locale, Os},
 };
 use serde::Deserialize;
 use std::{collections::HashMap, fs, path::Path, time::SystemTime};
@@ -11,20 +15,20 @@ use std::{collections::HashMap, fs, path::Path, time::SystemTime};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
-    nombre: String,
-    /// Para el catálogo de piezas del editor; el motor no los usa.
-    #[serde(default, rename = "grupo")]
+    name: String,
+    /// For the editor's catalog of pieces; the engine does not use them.
+    #[serde(default, rename = "group")]
     _group: String,
-    #[serde(default, rename = "descripcion")]
+    #[serde(default, rename = "description")]
     _about: String,
     #[serde(default = "hd")]
-    tamano: [f32; 2],
-    /// Pixel art: al agrandar las imágenes se ven los píxeles.
+    size: [f32; 2],
+    /// Pixel art: when images are enlarged the pixels stay visible.
     #[serde(default)]
-    pixelado: bool,
-    /// Aparte de lo suyo, cada capa puede tener `nombre` (para reconocerla) y `oculta`.
+    pixelated: bool,
+    /// Besides its own keys, every layer can have `name` (to recognize it) and `hidden`.
     #[serde(default)]
-    capa: Vec<toml::Table>,
+    layer: Vec<toml::Table>,
 }
 
 fn hd() -> [f32; 2] {
@@ -49,7 +53,7 @@ fn white() -> Vec<[f32; 3]> {
     vec![[1.; 3]]
 }
 
-/// Un número para los dos lados, o uno para cada uno.
+/// One number for both sides, or one for each.
 #[derive(Deserialize, Clone, Copy)]
 #[serde(untagged)]
 enum Both {
@@ -67,36 +71,36 @@ impl Default for Both {
 #[serde(rename_all = "lowercase")]
 enum Align {
     #[default]
-    Izquierda,
-    Centro,
-    Derecha,
+    Left,
+    Center,
+    Right,
 }
 
-/// Qué parte de la música mueve una capa.
+/// Which part of the music moves a layer.
 #[derive(Deserialize, Clone, Copy, Default)]
 #[serde(rename_all = "lowercase")]
 enum React {
     #[default]
-    Nada,
-    Graves,
-    Medios,
-    Agudos,
-    Volumen,
-    Golpe,
-    /// Parpadeo de vela, con o sin música.
-    Vela,
+    None,
+    Bass,
+    Mids,
+    Treble,
+    Volume,
+    Beat,
+    /// Candle flicker, with or without music.
+    Candle,
 }
 
 impl React {
     fn value(self, a: &Snapshot, t: f32, seed: f32) -> f32 {
         match self {
-            React::Nada => 0.,
-            React::Graves => a.bass,
-            React::Medios => a.mid,
-            React::Agudos => a.treble,
-            React::Volumen => a.level,
-            React::Golpe => a.hit(),
-            React::Vela => {
+            React::None => 0.,
+            React::Bass => a.bass,
+            React::Mids => a.mid,
+            React::Treble => a.treble,
+            React::Volume => a.level,
+            React::Beat => a.hit(),
+            React::Candle => {
                 let s = seed * 7.3;
                 0.5 + 0.22 * (t * 7.1 + s).sin() + 0.17 * (t * 12.7 + s * 2.).sin() + 0.11 * (t * 23.3 + s * 3.).sin()
             }
@@ -107,235 +111,235 @@ impl React {
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 enum When {
-    Reposo,
-    Encima,
-    Musica,
-    Energia,
-    Clic,
-    /// Al llegar a su `nivel`, sin que nadie toque nada.
-    Entrar,
+    Rest,
+    Hover,
+    Music,
+    Energy,
+    Click,
+    /// On reaching its `level`, without anyone touching anything.
+    Enter,
 }
 
-/// Cada cuántos golpes se elige otro baile.
+/// How many beats until another dance is chosen.
 const PHRASE: i64 = 16;
 
-/// Lista cerrada: un fondo descargado no puede ejecutar comandos.
+/// Closed list: a downloaded wallpaper cannot run commands.
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "kebab-case")]
 pub enum Action {
-    PausarMusica,
-    SiguienteCancion,
+    PauseMusic,
+    NextTrack,
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "tipo", rename_all = "lowercase", deny_unknown_fields)]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum LayerDef {
-    Imagen {
-        archivo: String,
-        /// x, y, ancho, alto. Sin esto ocupa todo el fondo.
+    Image {
+        file: String,
+        /// x, y, width, height. Without it, the whole wallpaper.
         area: Option<[f32; 4]>,
         #[serde(default)]
-        sumar: bool,
+        add: bool,
         #[serde(default = "one")]
         base: f32,
         #[serde(default)]
-        fuerza: f32,
+        strength: f32,
         #[serde(default)]
-        con: React,
-        /// Píxeles por segundo hacia la izquierda; la imagen se repite sin fin.
+        react: React,
+        /// Pixels per second to the left; the image repeats endlessly.
         #[serde(default)]
-        correr: f32,
-        /// Píxeles que salta con cada golpe.
+        scroll: f32,
+        /// Pixels it jumps on each beat.
         #[serde(default)]
-        salto: f32,
-        /// Cuánto crece con cada golpe: 0.1 es un 10 %.
+        jump: f32,
+        /// How much it grows on each beat: 0.1 is 10%.
         #[serde(default)]
-        latir: f32,
-        /// Sube y baja: píxeles y segundos por vuelta.
+        pulse: f32,
+        /// Goes up and down: pixels, and seconds per cycle.
         #[serde(default)]
-        flotar: [f32; 2],
-        /// Inclinación en grados, y grados por segundo que da vueltas.
+        float: [f32; 2],
+        /// Tilt in degrees, and degrees per second it spins.
         #[serde(default)]
-        giro: f32,
+        tilt: f32,
         #[serde(default)]
-        girar: f32,
-        /// Solo se ve desde este nivel.
+        spin: f32,
+        /// Only visible from this level on.
         #[serde(default)]
-        desde_nivel: u32,
+        from_level: u32,
     },
-    /// Un dibujo hecho con código: un archivo `.glsl` con sus propios controles.
-    Efecto {
-        archivo: String,
+    /// A drawing made with code: a `.glsl` file with its own controls.
+    Effect {
+        file: String,
         area: Option<[f32; 4]>,
-        /// Los valores de los controles que declara el archivo.
+        /// Values for the controls the file declares.
         #[serde(default)]
-        ajustes: toml::Table,
+        settings: toml::Table,
         #[serde(default)]
-        sumar: bool,
+        add: bool,
         #[serde(default = "one")]
         base: f32,
         #[serde(default)]
-        fuerza: f32,
+        strength: f32,
         #[serde(default)]
-        con: React,
-        /// El código recibe en `pulso` los segundos desde este evento.
-        evento: Option<String>,
+        react: React,
+        /// The code receives in `since` the seconds since this event.
+        event: Option<String>,
         #[serde(default)]
-        desde_nivel: u32,
+        from_level: u32,
     },
-    Texto {
-        texto: String,
-        /// El texto es un formato de fecha: `%H:%M`, `%A %d`...
+    Text {
+        text: String,
+        /// The text is a date format: `%H:%M`, `%A %d`...
         #[serde(default)]
-        reloj: bool,
+        clock: bool,
         x: f32,
         y: f32,
-        /// Tamaño de la letra en píxeles.
-        alto: f32,
+        /// Font size in pixels.
+        height: f32,
         #[serde(default = "whites")]
         color: [f32; 3],
         #[serde(default = "font")]
-        letra: String,
+        font: String,
         #[serde(default = "bold")]
-        grosor: u32,
+        weight: u32,
         #[serde(default = "yes")]
-        borde: bool,
-        /// Hacia dónde crece desde `x`.
+        outline: bool,
+        /// Which way it grows from `x`.
         #[serde(default)]
-        alinear: Align,
+        align: Align,
         #[serde(default)]
-        latir: f32,
+        pulse: f32,
         #[serde(default = "one")]
         base: f32,
         #[serde(default)]
-        fuerza: f32,
+        strength: f32,
         #[serde(default)]
-        con: React,
+        react: React,
         #[serde(default)]
-        desde_nivel: u32,
+        from_level: u32,
     },
-    Luz {
-        centro: [f32; 2],
-        radio: [f32; 2],
+    Light {
+        center: [f32; 2],
+        radius: [f32; 2],
         color: [f32; 3],
         #[serde(default)]
         base: f32,
         #[serde(default)]
-        fuerza: f32,
+        strength: f32,
         #[serde(default)]
-        con: React,
+        react: React,
         #[serde(default)]
-        desde_nivel: u32,
+        from_level: u32,
     },
-    Personaje {
+    Character {
         x: f32,
         y: f32,
-        ancho: f32,
-        /// Zona donde se le puede hacer clic.
-        zona: Option<[f32; 4]>,
+        width: f32,
+        /// Area where it can be clicked.
+        zone: Option<[f32; 4]>,
         #[serde(default)]
-        rebote: f32,
-        /// Se adelanta y se atrasa: píxeles y segundos por vuelta.
+        bounce: f32,
+        /// Moves forward and back: pixels, and seconds per cycle.
         #[serde(default)]
-        vaiven: [f32; 2],
-        /// Lo que avisa a otras capas cuando le hacen clic.
-        emite: Option<String>,
-        /// Segundos en calma para bajar un nivel; 0 es nunca.
+        sway: [f32; 2],
+        /// What it signals to other layers when clicked.
+        emits: Option<String>,
+        /// Calm seconds needed to go down one level; 0 is never.
         #[serde(default)]
-        baja_cada: f32,
-        /// Cuántos grados se tambalea por cada nivel.
+        level_down_every: f32,
+        /// How many degrees it wobbles per level.
         #[serde(default)]
-        mareo: f32,
-        estado: Vec<StateDef>,
+        wobble: f32,
+        state: Vec<StateDef>,
     },
-    /// Algo a lo que se le hace clic: salta, pasa a la imagen siguiente y avisa.
-    Objeto {
-        archivos: Vec<String>,
+    /// Something to click on: it jumps, switches to the next image and sends a signal.
+    Object {
+        files: Vec<String>,
         area: [f32; 4],
         #[serde(default)]
-        giro: f32,
+        tilt: f32,
         #[serde(default)]
-        salto: f32,
-        emite: Option<String>,
+        jump: f32,
+        emits: Option<String>,
     },
-    Particulas {
-        archivos: Vec<String>,
-        origen: [f32; 2],
+    Particles {
+        files: Vec<String>,
+        origin: [f32; 2],
         #[serde(default)]
-        dispersion: Both,
+        spread: Both,
         #[serde(default)]
-        por_segundo: f32,
-        /// Salen también en silencio, siempre al mismo ritmo.
+        per_second: f32,
+        /// They also appear in silence, always at the same rate.
         #[serde(default)]
-        siempre: bool,
+        always: bool,
         #[serde(default)]
-        por_golpe: u32,
-        vida: f32,
-        velocidad: f32,
-        /// Grados: 0 derecha, 90 arriba.
-        angulo: f32,
+        per_beat: u32,
+        life: f32,
+        speed: f32,
+        /// Degrees: 0 right, 90 up.
+        angle: f32,
         #[serde(default)]
-        abanico: f32,
+        fan: f32,
         #[serde(default)]
-        gravedad: f32,
+        gravity: f32,
         #[serde(default)]
-        vaiven: f32,
-        tamano: [f32; 2],
+        sway: f32,
+        size: [f32; 2],
         #[serde(default = "white")]
-        colores: Vec<[f32; 3]>,
-        /// Con un evento solo salen cuando otra capa lo emite, de a `por_evento`.
-        evento: Option<String>,
+        colors: Vec<[f32; 3]>,
+        /// With an event they only appear when another layer emits it, `per_event` at a time.
+        event: Option<String>,
         #[serde(default)]
-        por_evento: u32,
-        /// Apunta hacia donde va, como una estrella fugaz.
+        per_event: u32,
+        /// Points where it is heading, like a shooting star.
         #[serde(default)]
-        seguir: bool,
-        /// Segundos entre el evento y las partículas.
+        follow: bool,
+        /// Seconds between the event and the particles.
         #[serde(default)]
-        retraso: f32,
-        /// Segundos que siguen saliendo, a `por_segundo`, después del evento.
+        delay: f32,
+        /// Seconds they keep appearing, at `per_second`, after the event.
         #[serde(default)]
-        dura: f32,
+        duration: f32,
     },
-    Boton {
-        zona: [f32; 4],
-        accion: Option<Action>,
-        emite: Option<String>,
+    Button {
+        zone: [f32; 4],
+        action: Option<Action>,
+        emits: Option<String>,
     },
-    Carrera(RaceDef),
+    Race(RaceDef),
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StateDef {
-    cuando: When,
-    archivo: String,
-    /// Cuántos golpes dura una vuelta. Sin esto va a la velocidad del GIF.
-    golpes: Option<f64>,
-    /// Se voltea cada tantos golpes.
-    voltear_cada: Option<f64>,
-    /// Para `clic`: también se activa cuando otra capa emite esto.
-    evento: Option<String>,
-    /// Segundos que se queda en el último cuadro.
+    when: When,
+    file: String,
+    /// How many beats one loop lasts. Without it, the GIF's own speed.
+    beats: Option<f64>,
+    /// Flips every so many beats.
+    flip_every: Option<f64>,
+    /// For `click`: also triggered when another layer emits this.
+    event: Option<String>,
+    /// Seconds it stays on the last frame.
     #[serde(default)]
-    sostener: f32,
-    /// Solo en este nivel; sin esto sirve para los niveles que no tengan uno propio.
-    nivel: Option<u32>,
-    /// Vueltas que da antes de seguir.
+    hold: f32,
+    /// Only at this level; without it, it serves the levels that have none of their own.
+    level: Option<u32>,
+    /// Loops before moving on.
     #[serde(default = "once")]
-    repetir: u32,
-    /// Lo que avisa a otras capas al empezar.
-    emite: Option<String>,
-    /// Nivel al que pasa al terminar; con varios, uno al azar.
+    repeat: u32,
+    /// What it signals to other layers when it starts.
+    emits: Option<String>,
+    /// Level it moves to when done; with several, a random one.
     #[serde(default)]
-    pasa_a: Vec<u32>,
+    next: Vec<u32>,
 }
 
 fn once() -> u32 {
     1
 }
 
-/// Con qué se pinta un rectángulo; el número es su índice en `Scene::assets` o en `Scene::effects`.
+/// What a rectangle is painted with; the number is its index in `Scene::assets` or `Scene::effects`.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Paint {
     Light,
@@ -367,7 +371,7 @@ struct State {
     next: Vec<u32>,
 }
 
-/// Los estados que cumplen `ok` en este nivel; si no hay propios, los que sirven para cualquiera.
+/// The states that satisfy `ok` at this level; if it has none of its own, the ones that serve any level.
 fn pick(states: &[State], level: u32, ok: impl Fn(&State) -> bool) -> Vec<usize> {
     let find = |l: Option<u32>| (0..states.len()).filter(|&i| states[i].level == l && ok(&states[i])).collect::<Vec<_>>();
     let own = find(Some(level));
@@ -385,14 +389,14 @@ struct Character {
     current: usize,
     time: f32,
     clicks: usize,
-    /// Lo que falta de la acción en curso, del último al primero.
+    /// What is left of the current action, last to first.
     queue: Vec<usize>,
-    /// Lo que le pidieron mientras hacía otra cosa.
+    /// What it was asked while doing something else.
     wait: Option<String>,
     sober: f32,
     calm: f32,
     dizzy: f32,
-    /// Cuánto se tambalea ahora, en niveles: cambia de a poco.
+    /// How much it wobbles now, in levels: changes gradually.
     sway: f32,
 }
 
@@ -402,7 +406,7 @@ impl Character {
         self.step(events);
     }
 
-    /// Empieza lo siguiente de la fila.
+    /// Starts the next thing in the queue.
     fn step(&mut self, events: &mut Vec<String>) -> bool {
         let Some(i) = self.queue.pop() else { return false };
         (self.current, self.time) = (i, 0.);
@@ -422,16 +426,16 @@ struct Particle {
 }
 
 enum Kind {
-    /// Conserva su lugar para que los índices sigan siendo los del archivo.
+    /// Keeps its place so the indexes still match the file.
     Hidden,
     Image { tex: usize, area: [f32; 4], add: bool, base: f32, gain: f32, react: React, run: f32, jump: f32, pulse: f32, float: [f32; 2], tilt: f32, spin: f32, from: u32 },
     Effect { index: usize, area: [f32; 4], add: bool, base: f32, gain: f32, react: React, event: Option<String>, from: u32 },
     Text(Text),
     Light { center: [f32; 2], radius: [f32; 2], color: [f32; 3], base: f32, gain: f32, react: React, from: u32 },
     Character(Character),
-    /// `since` son los segundos desde el último clic; `lift`, cuánto se levanta por el ratón (0 a 1).
+    /// `since` is seconds since the last click; `lift`, how much the mouse raises it (0 to 1).
     Object { tex: Vec<usize>, area: [f32; 4], tilt: f32, jump: f32, emits: Option<String>, shown: usize, since: f32, lift: f32 },
-    /// `since` son los segundos desde el último aviso; `burst`, si falta soltar las de golpe.
+    /// `since` is seconds since the last signal; `burst`, whether the burst is still to be released.
     Particles { def: Emitter, live: Vec<Particle>, debt: f32, since: f32, burst: bool },
     Button { hit: [f32; 4], action: Option<Action>, emits: Option<String> },
     Race(Box<Race>),
@@ -439,7 +443,7 @@ enum Kind {
 
 struct Text {
     tex: usize,
-    /// Lo que hay que escribir, o el formato de la hora.
+    /// What to write, or the time format.
     text: String,
     clock: bool,
     shown: String,
@@ -459,35 +463,12 @@ struct Text {
 
 impl Text {
     fn now(&self) -> String {
-        if self.clock { date(&self.text) } else { self.text.clone() }
+        if self.clock { Os::date(&self.text) } else { self.text.clone() }
     }
 
     fn image(&self) -> Result<Asset, String> {
         text_image(&self.shown, &self.font, self.size.clamp(4., 1000.), self.weight, if self.edge { 0.12 } else { 0. })
     }
-}
-
-#[cfg(windows)]
-use crate::windows::date;
-
-/// La hora local escrita según un formato de `strftime`, en el idioma del sistema.
-#[cfg(unix)]
-fn date(format: &str) -> String {
-    static LOCALE: std::sync::Once = std::sync::Once::new();
-    let Ok(format) = std::ffi::CString::new(format) else { return String::new() };
-    let mut buf = [0u8; 512];
-    let n = unsafe {
-        LOCALE.call_once(|| {
-            libc::setlocale(libc::LC_TIME, c"".as_ptr());
-        });
-        let now = libc::time(std::ptr::null_mut());
-        let mut tm = std::mem::zeroed();
-        if libc::localtime_r(&now, &mut tm).is_null() {
-            return String::new();
-        }
-        libc::strftime(buf.as_mut_ptr().cast(), buf.len(), format.as_ptr(), &tm)
-    };
-    String::from_utf8_lossy(&buf[..n]).into_owned()
 }
 
 struct Emitter {
@@ -516,11 +497,11 @@ pub struct Scene {
     pub name: String,
     pub size: [f32; 2],
     pub sharp: bool,
-    /// Primero los archivos, en el orden de `files`; después los textos.
+    /// Files first, in the order of `files`; then the texts.
     pub assets: Vec<Asset>,
     pub files: Vec<String>,
     pub effects: Vec<Effect>,
-    /// Imágenes que hay que volver a subir a la tarjeta.
+    /// Images that must be uploaded to the card again.
     pub changed: Vec<usize>,
     layers: Vec<Kind>,
     pointer: Option<[f32; 2]>,
@@ -528,14 +509,14 @@ pub struct Scene {
     last_beat: i64,
     rng: u32,
     events: Vec<String>,
-    /// Avance de lo que corre, y su velocidad: lento en silencio, rápido con música fuerte.
+    /// Progress of what scrolls, and its speed: slow in silence, fast with loud music.
     road: f32,
     pace: f32,
-    /// Lo cambian los personajes con `pasa_a`, y todas las capas lo ven.
+    /// Characters change it with `next`, and every layer sees it.
     level: u32,
 }
 
-/// De dónde salen los archivos de un fondo. El editor los guarda para no leerlos en cada cambio.
+/// Where a wallpaper's files come from. The editor caches them to avoid reading them on every change.
 pub trait Source {
     fn asset(&mut self, name: &str) -> Result<Asset, String>;
     fn code(&mut self, name: &str) -> Result<String, String>;
@@ -553,40 +534,40 @@ impl Source for Folder<'_> {
     }
 }
 
-/// Topes para un fondo hecho por cualquiera. Sin ellos, uno de pocos bytes llena la memoria del equipo.
-const CAPAS: usize = 200;
-const PARTICULAS: usize = 3000;
-const COPIAS: usize = 1000;
-/// Todas las imágenes juntas; el motor entero tiene 512 MB.
-const IMAGENES: usize = 320 << 20;
-const TEXTO: u64 = 1 << 20;
+/// Limits for a wallpaper made by anyone. Without them, one of a few bytes fills the computer's memory.
+const MAX_LAYERS: usize = 200;
+const MAX_PARTICLES: usize = 3000;
+const MAX_COPIES: usize = 1000;
+/// All images together; the whole engine gets 512 MB.
+const MAX_IMAGE_BYTES: usize = 320 << 20;
+const MAX_TEXT: u64 = 1 << 20;
 
-fn caben(assets: &[Asset]) -> Result<(), String> {
+fn check_memory(assets: &[Asset]) -> Result<(), String> {
     let total: usize = assets.iter().map(|a| a.data.len()).sum();
-    if total <= IMAGENES { Ok(()) } else { Err(format!("las imágenes del fondo pasan de {} MB", IMAGENES >> 20)) }
+    if total <= MAX_IMAGE_BYTES { Ok(()) } else { Err(tr!("the images of the wallpaper take more than {0} MB", MAX_IMAGE_BYTES >> 20)) }
 }
 
 pub fn read(file: &Path) -> Result<String, String> {
-    if fs::metadata(file).is_ok_and(|m| m.len() > TEXTO) {
-        return Err(format!("{}: es demasiado grande", file.display()));
+    if fs::metadata(file).is_ok_and(|m| m.len() > MAX_TEXT) {
+        return Err(tr!("{0}: it is too big", file.display()));
     }
     fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))
 }
 
-/// Los valores de los controles de un efecto: los que eligió la persona, o los de fábrica.
+/// Values for an effect's controls: the ones the person chose, or the defaults.
 fn values(name: &str, code: &str, chosen: &toml::Table) -> Result<Vec<(String, Vec<f32>)>, String> {
     let number = |v: &toml::Value| v.as_float().or(v.as_integer().map(|i| i as f64)).map(|v| v as f32).filter(|v| v.is_finite());
-    let one = |p: efecto::Param| {
+    let one = |p: effect::Param| {
         let value = match chosen.get(&p.name) {
             None => p.default,
             Some(v) => {
                 let v: Option<Vec<f32>> = v.as_array().map_or_else(|| number(v).map(|v| vec![v]), |a| a.iter().map(number).collect());
-                v.filter(|v| v.len() == p.default.len()).ok_or(format!("{name}: el ajuste «{}» no es {}", p.name, if p.control == Control::Color { "un color" } else { "un número" }))?
+                v.filter(|v| v.len() == p.default.len()).ok_or(tr!("{0}: the setting “{1}” is not {2}", name, p.name, if p.control == Control::Color { tr!("a color") } else { tr!("a number") }))?
             }
         };
         Ok((p.name, value))
     };
-    efecto::params(code).map_err(|e| format!("{name}: {e}"))?.into_iter().map(one).collect()
+    effect::params(code).map_err(|e| format!("{name}: {e}"))?.into_iter().map(one).collect()
 }
 
 fn inside(r: &[f32; 4], p: [f32; 2]) -> bool {
@@ -598,37 +579,40 @@ pub(crate) fn stamp(p: &Path) -> Option<SystemTime> {
 }
 
 impl Scene {
-    /// Cuándo se tocó por última vez el fondo o el código de alguno de sus efectos.
+    /// When the wallpaper or the code of any of its effects was last touched.
     pub(crate) fn edited(&self, dir: &Path) -> Option<SystemTime> {
-        self.effects.iter().map(|e| dir.join(&e.name)).chain([dir.join("fondo.toml")]).filter_map(|p| stamp(&p)).max()
+        self.effects.iter().map(|e| dir.join(&e.name)).chain([manifest_file(dir)]).filter_map(|p| stamp(&p)).max()
     }
 
     pub fn load(dir: &Path) -> Result<Self, String> {
-        let file = dir.join("fondo.toml");
-        let table = toml::from_str(&read(&file)?).map_err(|e| format!("{}:\n{e}", file.display()))?;
+        let file = manifest_file(dir);
+        let mut table = read_manifest(dir)?;
+        if bundled::marked(dir) {
+            i18n::localize(&mut table);
+        }
         Self::build(table, dir, &mut Folder(dir)).map_err(|e| format!("{}: {e}", file.display()))
     }
 
     pub fn build(table: toml::Table, dir: &Path, source: &mut dyn Source) -> Result<Self, String> {
         let m = Manifest::deserialize(table).map_err(|e| e.to_string())?;
-        if !m.tamano.iter().all(|v| (16. ..=16384.).contains(v)) {
-            return Err("tamano: el lienzo debe medir entre 16 y 16384 píxeles por lado".into());
+        if !m.size.iter().all(|v| (16. ..=16384.).contains(v)) {
+            return Err(tr!("size: the canvas must measure between 16 and 16384 pixels per side").into());
         }
-        if m.capa.len() > CAPAS {
-            return Err(format!("un fondo puede tener hasta {CAPAS} capas"));
+        if m.layer.len() > MAX_LAYERS {
+            return Err(tr!("a wallpaper can have up to {0} layers", MAX_LAYERS));
         }
         let (mut assets, mut files, mut effects) = (Vec::new(), Vec::new(), Vec::new());
         let mut seen: HashMap<String, usize> = HashMap::new();
         let mut layer = |n: usize, mut t: toml::Table| -> Result<Kind, String> {
-            t.remove("nombre");
-            if t.remove("oculta").and_then(|v| v.as_bool()) == Some(true) {
+            t.remove("name");
+            if t.remove("hidden").and_then(|v| v.as_bool()) == Some(true) {
                 return Ok(Kind::Hidden);
             }
-            let kind = t.get("tipo").and_then(|v| v.as_str()).unwrap_or("sin tipo").to_string();
-            Self::layer(t, m.tamano, dir, source, &mut assets, &mut files, &mut effects, &mut seen).map_err(|e| format!("capa {} ({kind}): {e}", n + 1))
+            let kind = t.get("type").and_then(|v| v.as_str()).unwrap_or(tr!("no type")).to_string();
+            Self::layer(t, m.size, dir, source, &mut assets, &mut files, &mut effects, &mut seen).map_err(|e| tr!("layer {0} ({1}): {2}", n + 1, kind, e))
         };
         let mut layers = Vec::new();
-        for (n, t) in m.capa.into_iter().enumerate() {
+        for (n, t) in m.layer.into_iter().enumerate() {
             layers.push(layer(n, t)?);
         }
         for l in &mut layers {
@@ -640,11 +624,11 @@ impl Scene {
                 }
                 _ => {}
             }
-            caben(&assets)?;
+            check_memory(&assets)?;
         }
-        // Que no salgan siempre las mismas en el mismo orden; nunca cero, o el azar se queda en cero.
+        // So they do not always come out the same in the same order; never zero, or the generator stays at zero.
         let rng = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(1, |d| d.subsec_nanos() | 1);
-        Ok(Scene { name: m.nombre, size: m.tamano, sharp: m.pixelado, assets, files, effects, changed: Vec::new(), layers, pointer: None, time: 0., last_beat: 0, rng, events: Vec::new(), road: 0., pace: 0.3, level: 0 })
+        Ok(Scene { name: m.name, size: m.size, sharp: m.pixelated, assets, files, effects, changed: Vec::new(), layers, pointer: None, time: 0., last_beat: 0, rng, events: Vec::new(), road: 0., pace: 0.3, level: 0 })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -652,106 +636,106 @@ impl Scene {
         let def = LayerDef::deserialize(t).map_err(|e| e.to_string())?;
         let full = [0., 0., size[0], size[1]];
         let flat = |area: &[f32; 4]| area[2] <= 0. || area[3] <= 0.;
-        if let LayerDef::Imagen { area: Some(a), .. } | LayerDef::Efecto { area: Some(a), .. } | LayerDef::Objeto { area: a, .. } = &def
+        if let LayerDef::Image { area: Some(a), .. } | LayerDef::Effect { area: Some(a), .. } | LayerDef::Object { area: a, .. } = &def
             && flat(a)
         {
-            return Err("el ancho y el alto de `area` deben ser mayores que cero".into());
+            return Err(tr!("the width and height of `area` must be greater than zero").into());
         }
-        if let LayerDef::Efecto { archivo, ajustes, .. } = &def {
-            let code = source.code(archivo)?;
-            effects.push(Effect { values: values(archivo, &code, ajustes)?, name: archivo.clone(), source: code, since: 3600. });
+        if let LayerDef::Effect { file, settings, .. } = &def {
+            let code = source.code(file)?;
+            effects.push(Effect { values: values(file, &code, settings)?, name: file.clone(), source: code, since: 3600. });
         }
         let mut tex = |name: String| -> Result<usize, String> {
             if let Some(&i) = seen.get(&name) {
                 return Ok(i);
             }
             assets.push(source.asset(&name)?);
-            caben(assets)?;
+            check_memory(assets)?;
             files.push(name.clone());
             seen.insert(name, assets.len() - 1);
             Ok(assets.len() - 1)
         };
             Ok(match def {
-                LayerDef::Imagen { archivo, area, sumar, base, fuerza, con, correr, salto, latir, flotar, giro, girar, desde_nivel } => {
-                    Kind::Image { tex: tex(archivo)?, area: area.unwrap_or(full), add: sumar, base, gain: fuerza, react: con, run: correr, jump: salto, pulse: latir, float: flotar, tilt: giro, spin: girar, from: desde_nivel }
+                LayerDef::Image { file, area, add, base, strength, react, scroll, jump, pulse, float, tilt, spin, from_level } => {
+                    Kind::Image { tex: tex(file)?, area: area.unwrap_or(full), add, base, gain: strength, react, run: scroll, jump, pulse, float, tilt, spin, from: from_level }
                 }
-                LayerDef::Efecto { area, sumar, base, fuerza, con, evento, desde_nivel, .. } => {
-                    Kind::Effect { index: effects.len() - 1, area: area.unwrap_or(full), add: sumar, base, gain: fuerza, react: con, event: evento, from: desde_nivel }
+                LayerDef::Effect { area, add, base, strength, react, event, from_level, .. } => {
+                    Kind::Effect { index: effects.len() - 1, area: area.unwrap_or(full), add, base, gain: strength, react, event, from: from_level }
                 }
-                LayerDef::Texto { texto, reloj, x, y, alto, color, letra, grosor, borde, alinear, latir, base, fuerza, con, desde_nivel } => {
-                    Kind::Text(Text { tex: 0, text: texto, clock: reloj, shown: String::new(), pos: [x, y], size: alto, color, font: letra, weight: grosor, edge: borde, align: alinear, pulse: latir, base, gain: fuerza, react: con, from: desde_nivel })
+                LayerDef::Text { text, clock, x, y, height, color, font, weight, outline, align, pulse, base, strength, react, from_level } => {
+                    Kind::Text(Text { tex: 0, text, clock, shown: String::new(), pos: [x, y], size: height, color, font, weight, edge: outline, align, pulse, base, gain: strength, react, from: from_level })
                 }
-                LayerDef::Luz { centro, radio, color, base, fuerza, con, desde_nivel } => {
-                    Kind::Light { center: centro, radius: radio, color, base, gain: fuerza, react: con, from: desde_nivel }
+                LayerDef::Light { center, radius, color, base, strength, react, from_level } => {
+                    Kind::Light { center, radius, color, base, gain: strength, react, from: from_level }
                 }
-                LayerDef::Personaje { x, y, ancho, zona, rebote, vaiven, emite, baja_cada, mareo, estado } => {
+                LayerDef::Character { x, y, width, zone, bounce, sway, emits, level_down_every, wobble, state } => {
                     let mut states = Vec::new();
-                    for s in estado {
-                        states.push(State { when: s.cuando, tex: tex(s.archivo)?, beats: s.golpes, flip_every: s.voltear_cada, event: s.evento, hold: s.sostener, level: s.nivel, turns: s.repetir.max(1), emits: s.emite, next: s.pasa_a });
+                    for s in state {
+                        states.push(State { when: s.when, tex: tex(s.file)?, beats: s.beats, flip_every: s.flip_every, event: s.event, hold: s.hold, level: s.level, turns: s.repeat.max(1), emits: s.emits, next: s.next });
                     }
-                    let current = states.iter().position(|s| s.when == When::Reposo && s.level.is_none_or(|l| l == 0)).ok_or("cada personaje necesita un estado \"reposo\"")?;
+                    let current = states.iter().position(|s| s.when == When::Rest && s.level.is_none_or(|l| l == 0)).ok_or(tr!("every character needs a \"rest\" state"))?;
                     Kind::Character(Character {
                         pos: [x, y],
-                        width: ancho,
-                        hit: zona,
-                        bounce: rebote,
-                        drift: vaiven,
-                        emits: emite,
+                        width,
+                        hit: zone,
+                        bounce,
+                        drift: sway,
+                        emits,
                         states,
                         current,
                         time: 0.,
                         clicks: 0,
                         queue: Vec::new(),
                         wait: None,
-                        sober: baja_cada,
+                        sober: level_down_every,
                         calm: 0.,
-                        dizzy: mareo,
+                        dizzy: wobble,
                         sway: 0.,
                     })
                 }
-                LayerDef::Objeto { archivos, area, giro, salto, emite } => {
-                    if archivos.is_empty() {
-                        return Err("cada objeto necesita al menos un archivo".into());
+                LayerDef::Object { files, area, tilt, jump, emits } => {
+                    if files.is_empty() {
+                        return Err(tr!("every object needs at least one file").into());
                     }
-                    let tex = archivos.into_iter().map(&mut tex).collect::<Result<_, _>>()?;
-                    Kind::Object { tex, area, tilt: giro, jump: salto, emits: emite, shown: 0, since: 60., lift: 0. }
+                    let tex = files.into_iter().map(&mut tex).collect::<Result<_, _>>()?;
+                    Kind::Object { tex, area, tilt, jump, emits, shown: 0, since: 60., lift: 0. }
                 }
-                LayerDef::Particulas { archivos, origen, dispersion, por_segundo, siempre, por_golpe, vida, velocidad, angulo, abanico, gravedad, vaiven, tamano, colores, evento, por_evento, seguir, retraso, dura } => {
-                    if archivos.is_empty() || colores.is_empty() {
-                        return Err("las partículas necesitan al menos un archivo y un color".into());
+                LayerDef::Particles { files, origin, spread, per_second, always, per_beat, life, speed, angle, fan, gravity, sway, size, colors, event, per_event, follow, delay, duration } => {
+                    if files.is_empty() || colors.is_empty() {
+                        return Err(tr!("particles need at least one file and one color").into());
                     }
                     let def = Emitter {
-                        tex: archivos.into_iter().map(&mut tex).collect::<Result<_, _>>()?,
-                        origin: origen,
-                        scatter: match dispersion {
+                        tex: files.into_iter().map(&mut tex).collect::<Result<_, _>>()?,
+                        origin,
+                        scatter: match spread {
                             Both::Same(v) => [v; 2],
                             Both::Each(v) => v,
                         },
-                        rate: por_segundo.clamp(0., 2000.),
-                        always: siempre,
-                        per_beat: por_golpe,
-                        life: vida.max(0.1),
-                        speed: velocidad,
-                        angle: angulo,
-                        arc: abanico,
-                        gravity: gravedad,
-                        sway: vaiven,
-                        size: tamano,
-                        colors: colores,
-                        event: evento,
-                        per_event: por_evento,
-                        aim: seguir,
-                        delay: retraso,
-                        lasts: dura,
+                        rate: per_second.clamp(0., 2000.),
+                        always,
+                        per_beat,
+                        life: life.max(0.1),
+                        speed,
+                        angle,
+                        arc: fan,
+                        gravity,
+                        sway,
+                        size,
+                        colors,
+                        event,
+                        per_event,
+                        aim: follow,
+                        delay,
+                        lasts: duration,
                     };
                     Kind::Particles { def, live: Vec::new(), debt: 0., since: 3600., burst: false }
                 }
-                LayerDef::Boton { zona, accion, emite } => Kind::Button { hit: zona, action: accion, emits: emite },
-                LayerDef::Carrera(def) => Kind::Race(Box::new(Race::load(def, dir, &mut tex)?)),
+                LayerDef::Button { zone, action, emits } => Kind::Button { hit: zone, action, emits },
+                LayerDef::Race(def) => Kind::Race(Box::new(Race::load(def, dir, &mut tex)?)),
             })
     }
 
-    /// Sigue donde iba la versión anterior del mismo fondo: al editarlo no vuelve todo a empezar.
+    /// Continues where the previous version of the same wallpaper was: editing does not restart everything.
     pub fn adopt(&mut self, old: Scene) {
         (self.time, self.road, self.pace, self.level, self.last_beat, self.rng, self.pointer) = (old.time, old.road, old.pace, old.level, old.last_beat, old.rng, old.pointer);
         if self.files != old.files || self.layers.len() != old.layers.len() {
@@ -768,7 +752,7 @@ impl Scene {
         }
     }
 
-    /// Zonas que responden al ratón, en coordenadas del fondo.
+    /// Areas that respond to the mouse, in wallpaper coordinates.
     pub fn hits(&self) -> impl Iterator<Item = [f32; 4]> + '_ {
         self.layers.iter().filter_map(|l| match l {
             Kind::Character(c) => c.hit,
@@ -779,7 +763,7 @@ impl Scene {
         })
     }
 
-    /// Dónde está una capa del archivo, para poder tomarla con el ratón en el editor.
+    /// Where a layer of the file is, so the editor can grab it with the mouse.
     pub fn bounds(&self, layer: usize) -> Option<[f32; 4]> {
         match self.layers.get(layer)? {
             Kind::Hidden => None,
@@ -803,7 +787,7 @@ impl Scene {
     }
 
     pub fn click(&mut self, p: [f32; 2]) -> Option<Action> {
-        // De adelante hacia atrás, como se ven.
+        // Front to back, as they are seen.
         for l in self.layers.iter_mut().rev() {
             match l {
                 Kind::Button { hit, action, emits } if inside(hit, p) => {
@@ -812,9 +796,9 @@ impl Scene {
                 }
                 Kind::Character(c) if c.hit.is_some_and(|h| inside(&h, p)) => {
                     self.events.extend(c.emits.clone());
-                    let options = pick(&c.states, self.level, |s| s.when == When::Clic && s.event.is_none());
-                    // Las consecuencias de un nivel no se interrumpen.
-                    if !options.is_empty() && c.states[c.current].when != When::Entrar {
+                    let options = pick(&c.states, self.level, |s| s.when == When::Click && s.event.is_none());
+                    // The consequences of a level are not interrupted.
+                    if !options.is_empty() && c.states[c.current].when != When::Enter {
                         c.start(vec![options[c.clicks % options.len()]], &mut self.events);
                         c.clicks += 1;
                     }
@@ -837,14 +821,14 @@ impl Scene {
     }
 
     pub fn update(&mut self, dt: f32, audio: &Snapshot) {
-        // Se reinicia mucho antes de que un f32 pierda los decimales.
+        // It restarts long before an f32 loses its decimals.
         self.time = (self.time + dt) % 36_000.;
         let beat = audio.beats() as i64;
         let new_beat = audio.music && beat > self.last_beat;
         let new_phrase = audio.music && beat / PHRASE != self.last_beat / PHRASE;
         let pace = if audio.energetic { 1.6 } else if audio.music { 1. } else { 0.3 };
         self.pace += (pace - self.pace) * (dt * 1.5).min(1.);
-        // En una carrera, el paisaje va con las corredoras.
+        // In a race, the scenery moves with the runners.
         if let Some(p) = self.layers.iter().find_map(|l| if let Kind::Race(r) = l { Some(r.pace) } else { None }) {
             self.pace = p;
         }
@@ -869,10 +853,10 @@ impl Scene {
                     let now = t.now();
                     if now != t.shown {
                         t.shown = now;
-                        // Si no se puede escribir, se queda la hora de antes.
+                        // If it cannot be written, the previous time stays.
                         if let Ok(image) = t.image() {
                             self.assets[t.tex] = image;
-                            // Pudo cambiar otra vez antes de dibujarse.
+                            // It may have changed again before being drawn.
                             if !self.changed.contains(&t.tex) {
                                 self.changed.push(t.tex);
                             }
@@ -886,14 +870,14 @@ impl Scene {
                 }
                 Kind::Character(c) => {
                     c.time += dt;
-                    let answers = |c: &Character, level: u32, e: &str| pick(&c.states, level, |s| s.when == When::Clic && s.event.as_deref() == Some(e));
+                    let answers = |c: &Character, level: u32, e: &str| pick(&c.states, level, |s| s.when == When::Click && s.event.as_deref() == Some(e));
                     if let Some(e) = events.iter().find(|e| !answers(c, self.level, e).is_empty()) {
                         c.wait = Some(e.clone());
                     }
                     let s = &c.states[c.current];
                     let length = self.assets[s.tex].length();
                     let ended = c.time >= length * s.turns as f32 + s.hold;
-                    let acting = matches!(s.when, When::Clic | When::Entrar);
+                    let acting = matches!(s.when, When::Click | When::Enter);
                     let steady = if acting { 0. } else { self.level as f32 };
                     c.sway += (steady - c.sway) * (dt * 2.).min(1.);
                     if acting && ended {
@@ -903,7 +887,7 @@ impl Scene {
                         let next = &c.states[c.current].next;
                         if !next.is_empty() {
                             self.level = next[(rand() * next.len() as f32) as usize % next.len()];
-                            let chain = pick(&c.states, self.level, |s| s.when == When::Entrar);
+                            let chain = pick(&c.states, self.level, |s| s.when == When::Enter);
                             if !chain.is_empty() {
                                 c.wait = None;
                                 c.start(chain, &mut emitted);
@@ -911,7 +895,7 @@ impl Scene {
                             }
                         }
                     }
-                    // Lo que es de un nivel se termina antes de atender otra cosa.
+                    // What belongs to a level finishes before attending to anything else.
                     if acting && !ended && c.states[c.current].level.is_some() {
                         continue;
                     }
@@ -934,10 +918,10 @@ impl Scene {
                     let hover = self.pointer.is_some_and(|p| c.hit.is_some_and(|h| inside(&h, p)));
                     let has = |w: When| !pick(&c.states, self.level, |s| s.when == w).is_empty();
                     let want = match () {
-                        _ if audio.energetic && has(When::Energia) => When::Energia,
-                        _ if audio.music && has(When::Musica) => When::Musica,
-                        _ if hover && has(When::Encima) => When::Encima,
-                        _ => When::Reposo,
+                        _ if audio.energetic && has(When::Energy) => When::Energy,
+                        _ if audio.music && has(When::Music) => When::Music,
+                        _ if hover && has(When::Hover) => When::Hover,
+                        _ => When::Rest,
                     };
                     let s = &c.states[c.current];
                     let synced = s.beats.is_some();
@@ -974,7 +958,7 @@ impl Scene {
                     } else if audio.music {
                         *debt += def.rate * audio.level * dt + if new_beat { def.per_beat as f32 } else { 0. };
                     }
-                    let born = (*debt as usize).min(PARTICULAS.saturating_sub(live.len()));
+                    let born = (*debt as usize).min(MAX_PARTICLES.saturating_sub(live.len()));
                     *debt = debt.fract();
                     for _ in 0..born {
                         let angle = (def.angle + (rand() - 0.5) * def.arc).to_radians();
@@ -1001,9 +985,9 @@ impl Scene {
     fn text_box(&self, t: &Text) -> [f32; 4] {
         let [w, h] = self.assets[t.tex].canvas.map(|v| v as f32);
         let left = match t.align {
-            Align::Izquierda => 0.,
-            Align::Centro => w / 2.,
-            Align::Derecha => w,
+            Align::Left => 0.,
+            Align::Center => w / 2.,
+            Align::Right => w,
         };
         [t.pos[0] - left, t.pos[1], w, h]
     }
@@ -1019,16 +1003,16 @@ impl Scene {
                     let grow = 1. + pulse * audio.hit();
                     let asset = &self.assets[*tex];
                     let frame = if asset.frames.len() > 1 { asset.at(self.time % asset.length()) as u32 } else { 0 };
-                    // Una animación guarda solo la parte con dibujo.
+                    // An animation only stores the part with a drawing.
                     let [cw, ch] = asset.canvas.map(|v| v as f32);
                     let [cx, cy, pw, ph] = asset.crop.map(|v| v as f32);
                     let mid = [(cx + pw / 2.) / cw - 0.5, (cy + ph / 2.) / ch - 0.5];
                     let rot = (tilt + spin * self.time).to_radians();
                     let (sin, cos) = rot.sin_cos();
                     let off = [mid[0] * w * grow, mid[1] * h * grow];
-                    // Copias seguidas hasta cubrir el lienzo, corridas lo que ya avanzó.
+                    // Copies side by side until the canvas is covered, shifted by the progress so far.
                     let shift = if *run == 0. { 0. } else { (self.road * run).rem_euclid(*w) };
-                    let copies = if *run == 0. { 1 } else { ((self.size[0] - x) / w).ceil().max(0.).min(COPIAS as f32) as usize + 1 };
+                    let copies = if *run == 0. { 1 } else { ((self.size[0] - x) / w).ceil().max(0.).min(MAX_COPIES as f32) as usize + 1 };
                     out.extend((0..copies).map(|n| Quad {
                         tex: Paint::Image(*tex),
                         layer: frame,
@@ -1052,7 +1036,7 @@ impl Scene {
                     out.push(Quad { tex: Paint::Image(t.tex), layer: 0, center: [x + w / 2., y + h / 2.], half: [w / 2. * grow, h / 2. * grow], rot: 0., mirror: false, color: [r, g, b, a], add: false });
                 }
                 Kind::Object { tex, area: [x, y, w, h], tilt, jump, shown, since, lift, .. } => {
-                    // Un salto que se apaga solo, y un poco más grande con el ratón encima.
+                    // A jump that fades on its own, and slightly bigger with the mouse over it.
                     let hop = (since * 9.).sin().abs() * (-since * 3.).exp();
                     let grow = 1. + 0.06 * lift;
                     let sway = tilt + (self.time * 1.3 + i as f32).sin() * 0.8 * lift + (since * 22.).sin() * 7. * (-since * 4.).exp();
@@ -1085,10 +1069,10 @@ impl Scene {
                     let height = asset.canvas[1] as f32 * k;
                     let [cx, cy, cw, ch] = asset.crop.map(|v| v as f32 * k);
                     let x = if mirror { width - cx - cw } else { cx };
-                    // Se estira desde los pies.
-                    let stretch = 1. + bounce * React::Golpe.value(audio, self.time, 0.);
+                    // It stretches from the feet.
+                    let stretch = 1. + bounce * React::Beat.value(audio, self.time, 0.);
                     let bottom = pos[1] + height - (height - cy - ch) * stretch;
-                    // Se tambalea girando sobre los pies.
+                    // It wobbles turning on its feet.
                     let rot = (dizzy * sway * (self.time * 1.7).sin()).to_radians();
                     out.push(Quad {
                         tex: Paint::Image(s.tex),
@@ -1128,61 +1112,61 @@ mod tests {
     use super::*;
 
     fn scene() -> Scene {
-        let dir = std::env::temp_dir().join(format!("vitral-prueba-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!("vitral-test-{}-{:?}", std::process::id(), std::thread::current().id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#).unwrap();
         fs::write(
-            dir.join("fondo.toml"),
+            dir.join("wallpaper.toml"),
             r#"
-            nombre = "Prueba"
-            [[capa]]
-            tipo = "personaje"
+            name = "Prueba"
+            [[layer]]
+            type = "character"
             x = 0
             y = 0
-            ancho = 100
-            zona = [0, 0, 100, 100]
-            estado = [
-              { cuando = "reposo", archivo = "a.svg" },
-              { cuando = "encima", archivo = "a.svg" },
-              { cuando = "musica", archivo = "a.svg", golpes = 2 },
-              { cuando = "energia", archivo = "a.svg", golpes = 1 },
-              { cuando = "clic", archivo = "a.svg" },
-              { cuando = "clic", archivo = "a.svg", evento = "carta" },
+            width = 100
+            zone = [0, 0, 100, 100]
+            state = [
+              { when = "rest", file = "a.svg" },
+              { when = "hover", file = "a.svg" },
+              { when = "music", file = "a.svg", beats = 2 },
+              { when = "energy", file = "a.svg", beats = 1 },
+              { when = "click", file = "a.svg" },
+              { when = "click", file = "a.svg", event = "card" },
             ]
-            [[capa]]
-            tipo = "particulas"
-            archivos = ["a.svg"]
-            origen = [0, 0]
-            por_golpe = 2
-            vida = 1
-            velocidad = 10
-            angulo = 90
-            tamano = [5, 10]
-            [[capa]]
-            tipo = "boton"
-            zona = [200, 0, 50, 50]
-            accion = "pausar-musica"
-            [[capa]]
-            tipo = "objeto"
-            archivos = ["a.svg", "a.svg"]
+            [[layer]]
+            type = "particles"
+            files = ["a.svg"]
+            origin = [0, 0]
+            per_beat = 2
+            life = 1
+            speed = 10
+            angle = 90
+            size = [5, 10]
+            [[layer]]
+            type = "button"
+            zone = [200, 0, 50, 50]
+            action = "pause-music"
+            [[layer]]
+            type = "object"
+            files = ["a.svg", "a.svg"]
             area = [300, 0, 50, 50]
-            salto = 20
-            emite = "carta"
-            [[capa]]
-            tipo = "particulas"
-            archivos = ["a.svg"]
-            origen = [0, 0]
-            vida = 1
-            velocidad = 10
-            angulo = 90
-            tamano = [5, 10]
-            evento = "carta"
-            por_evento = 7
-            [[capa]]
-            tipo = "imagen"
-            archivo = "a.svg"
+            jump = 20
+            emits = "card"
+            [[layer]]
+            type = "particles"
+            files = ["a.svg"]
+            origin = [0, 0]
+            life = 1
+            speed = 10
+            angle = 90
+            size = [5, 10]
+            event = "card"
+            per_event = 7
+            [[layer]]
+            type = "image"
+            file = "a.svg"
             area = [0, 0, 500, 100]
-            correr = 400
+            scroll = 400
             "#,
         )
         .unwrap();
@@ -1197,29 +1181,29 @@ mod tests {
     }
 
     #[test]
-    fn el_personaje_responde_a_musica_raton_y_clics() {
+    fn character_reacts_to_music_mouse_and_clicks() {
         let mut s = scene();
         let (quiet, soft, loud) = (Snapshot::fake(false, false, 0.), Snapshot::fake(true, false, 5.), Snapshot::fake(true, true, 9.));
         s.update(0.03, &quiet);
-        assert_eq!(state(&s), When::Reposo);
+        assert_eq!(state(&s), When::Rest);
         s.pointer(Some([50., 50.]));
         s.update(0.03, &quiet);
-        assert_eq!(state(&s), When::Encima);
+        assert_eq!(state(&s), When::Hover);
         s.update(0.03, &soft);
-        assert_eq!(state(&s), When::Musica);
+        assert_eq!(state(&s), When::Music);
         s.update(0.03, &loud);
-        assert_eq!(state(&s), When::Energia);
+        assert_eq!(state(&s), When::Energy);
         assert_eq!(s.click([50., 50.]), None);
         s.update(0.5, &loud);
-        assert_eq!(state(&s), When::Clic);
+        assert_eq!(state(&s), When::Click);
         s.update(0.6, &loud);
-        assert_eq!(state(&s), When::Energia);
-        assert_eq!(s.click([210., 10.]), Some(Action::PausarMusica));
+        assert_eq!(state(&s), When::Energy);
+        assert_eq!(s.click([210., 10.]), Some(Action::PauseMusic));
         assert_eq!(s.click([500., 10.]), None);
     }
 
     #[test]
-    fn un_objeto_avisa_a_las_demas_capas() {
+    fn an_object_signals_other_layers() {
         let mut s = scene();
         let count = |s: &Scene| if let Kind::Particles { live, .. } = &s.layers[4] { live.len() } else { 0 };
         let music = Snapshot::fake(true, false, 3.);
@@ -1227,11 +1211,11 @@ mod tests {
         assert_eq!(count(&s), 0);
         let mut out = Vec::new();
         s.draw(&music, &mut out);
-        assert!(out.iter().all(|q| q.center.iter().chain(&q.half).chain([&q.rot]).all(|v| v.is_finite())), "se ve antes del primer clic");
+        assert!(out.iter().all(|q| q.center.iter().chain(&q.half).chain([&q.rot]).all(|v| v.is_finite())), "visible before the first click");
         assert_eq!(s.click([310., 10.]), None);
         s.update(0.03, &music);
         let Kind::Character(Character { states, current, .. }) = &s.layers[0] else { panic!() };
-        assert_eq!(states[*current].event.as_deref(), Some("carta"));
+        assert_eq!(states[*current].event.as_deref(), Some("card"));
         assert_eq!(count(&s), 7);
         let Kind::Object { shown, .. } = &s.layers[3] else { panic!() };
         assert_eq!(*shown, 1);
@@ -1240,43 +1224,43 @@ mod tests {
     }
 
     #[test]
-    fn se_emborracha_se_desmaya_y_se_le_pasa() {
-        let dir = std::env::temp_dir().join(format!("vitral-niveles-{}", std::process::id()));
+    fn gets_drunk_passes_out_and_recovers() {
+        let dir = std::env::temp_dir().join(format!("vitral-levels-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>"#).unwrap();
         let toml = r#"
-            nombre = "x"
-            [[capa]]
-            tipo = "personaje"
+            name = "x"
+            [[layer]]
+            type = "character"
             x = 0
             y = 0
-            ancho = 100
-            zona = [0, 0, 100, 100]
-            emite = "trago"
-            baja_cada = 5
-            estado = [
-              { cuando = "reposo", archivo = "a.svg" },
-              { cuando = "musica", archivo = "a.svg", golpes = 1 },
-              { cuando = "clic", evento = "trago", nivel = 0, archivo = "a.svg" },
-              { cuando = "clic", evento = "trago", nivel = 0, archivo = "a.svg", pasa_a = [1] },
-              { cuando = "clic", evento = "trago", nivel = 1, archivo = "a.svg", pasa_a = [2] },
-              { cuando = "entrar", nivel = 2, archivo = "a.svg", sostener = 2, emite = "desmayo" },
-              { cuando = "entrar", nivel = 2, archivo = "a.svg", pasa_a = [0] },
+            width = 100
+            zone = [0, 0, 100, 100]
+            emits = "trago"
+            level_down_every = 5
+            state = [
+              { when = "rest", file = "a.svg" },
+              { when = "music", file = "a.svg", beats = 1 },
+              { when = "click", event = "trago", level = 0, file = "a.svg" },
+              { when = "click", event = "trago", level = 0, file = "a.svg", next = [1] },
+              { when = "click", event = "trago", level = 1, file = "a.svg", next = [2] },
+              { when = "enter", level = 2, file = "a.svg", hold = 2, emits = "desmayo" },
+              { when = "enter", level = 2, file = "a.svg", next = [0] },
             ]
-            [[capa]]
-            tipo = "particulas"
-            archivos = ["a.svg"]
-            origen = [0, 0]
-            vida = 60
-            velocidad = 1
-            angulo = 90
-            tamano = [5, 10]
-            evento = "desmayo"
-            retraso = 1
-            dura = 1
-            por_segundo = 20
+            [[layer]]
+            type = "particles"
+            files = ["a.svg"]
+            origin = [0, 0]
+            life = 60
+            speed = 1
+            angle = 90
+            size = [5, 10]
+            event = "desmayo"
+            delay = 1
+            duration = 1
+            per_second = 20
         "#;
-        fs::write(dir.join("fondo.toml"), toml).unwrap();
+        fs::write(dir.join("wallpaper.toml"), toml).unwrap();
         let mut s = Scene::load(&dir).unwrap();
         fs::remove_dir_all(&dir).unwrap();
         let run = |s: &mut Scene, secs: f32, music: bool| (0..(secs / 0.05) as usize).for_each(|_| s.update(0.05, &Snapshot::fake(music, false, 1.)));
@@ -1286,7 +1270,7 @@ mod tests {
         s.click([10., 10.]);
         run(&mut s, 0.5, false);
         assert_eq!(now(&s), (0, 2));
-        // Un clic a mitad del trago espera su turno, y la música no lo corta.
+        // A click in the middle of a drink waits its turn, and the music does not cut it.
         s.click([10., 10.]);
         run(&mut s, 1., true);
         assert_eq!(now(&s), (0, 3));
@@ -1294,15 +1278,15 @@ mod tests {
         assert_eq!(now(&s), (1, 4));
         run(&mut s, 1.2, false);
         assert_eq!(now(&s), (2, 5));
-        assert_eq!(drops(&s), 0, "el retraso");
-        // Desmayada no responde.
+        assert_eq!(drops(&s), 0, "the delay");
+        // Passed out, it does not respond.
         s.click([10., 10.]);
         run(&mut s, 1.6, false);
         assert_eq!(now(&s), (2, 5));
         assert!((18..=21).contains(&drops(&s)), "{}", drops(&s));
         run(&mut s, 2.5, false);
         assert_eq!(now(&s), (0, 0));
-        // Con un solo trago, se le pasa sola.
+        // After a single drink, it recovers on its own.
         s.click([10., 10.]);
         run(&mut s, 3., false);
         assert_eq!(now(&s), (1, 0));
@@ -1311,7 +1295,7 @@ mod tests {
     }
 
     #[test]
-    fn lo_que_corre_siempre_cubre_el_lienzo() {
+    fn scrolling_always_covers_the_canvas() {
         let mut s = scene();
         for step in 0..400 {
             s.update(0.09, &Snapshot::fake(true, step % 2 == 0, step as f64));
@@ -1324,7 +1308,7 @@ mod tests {
     }
 
     #[test]
-    fn las_particulas_salen_con_el_golpe_y_mueren() {
+    fn particles_appear_with_the_beat_and_die() {
         let mut s = scene();
         let count = |s: &Scene| if let Kind::Particles { live, .. } = &s.layers[1] { live.len() } else { 0 };
         s.update(0.03, &Snapshot::fake(true, false, 3.));
@@ -1333,48 +1317,48 @@ mod tests {
         assert_eq!(count(&s), 0);
     }
 
-    /// Una fuente sin disco: cualquier imagen mide 40x20 y el código es siempre el mismo.
+    /// A source without a disk: every image measures 40x20 and the code is always the same.
     struct Fake;
 
     impl Source for Fake {
         fn asset(&mut self, name: &str) -> Result<Asset, String> {
-            if name == "falta" { Err("no está".into()) } else { Ok(Asset::rgba(40, 20, vec![255; 40 * 20 * 4])) }
+            if name == "missing" { Err("not there".into()) } else { Ok(Asset::rgba(40, 20, vec![255; 40 * 20 * 4])) }
         }
         fn code(&mut self, _: &str) -> Result<String, String> {
-            Ok("uniform float v; // 0..3 = 1 V\nuniform vec3 c; // color = 1 0 0 C\nvec4 efecto(vec2 uv) { return vec4(c, v); }".into())
+            Ok("uniform float v; // 0..3 = 1 V\nuniform vec3 c; // color = 1 0 0 C\nvec4 effect(vec2 uv) { return vec4(c, v); }".into())
         }
     }
 
     fn build(layers: &str) -> Result<Scene, String> {
-        Scene::build(toml::from_str(&format!("nombre = \"x\"\n{layers}")).unwrap(), Path::new("/"), &mut Fake)
+        Scene::build(toml::from_str(&format!("name = \"x\"\n{layers}")).unwrap(), Path::new("/"), &mut Fake)
     }
 
     #[test]
-    fn efectos_textos_y_capas_ocultas() {
+    fn effects_texts_and_hidden_layers() {
         let mut s = build(
             r#"
-            [[capa]]
-            tipo = "imagen"
-            archivo = "a"
-            nombre = "Mi foto"
-            oculta = true
-            [[capa]]
-            tipo = "efecto"
-            archivo = "x.glsl"
-            ajustes = { v = 2 }
-            evento = "toque"
-            [[capa]]
-            tipo = "texto"
-            texto = "%Y"
-            reloj = true
+            [[layer]]
+            type = "image"
+            file = "a"
+            name = "Mi foto"
+            hidden = true
+            [[layer]]
+            type = "effect"
+            file = "x.glsl"
+            settings = { v = 2 }
+            event = "toque"
+            [[layer]]
+            type = "text"
+            text = "%Y"
+            clock = true
             x = 500
             y = 100
-            alto = 40
-            alinear = "derecha"
-            [[capa]]
-            tipo = "boton"
-            zona = [0, 0, 10, 10]
-            emite = "toque"
+            height = 40
+            align = "right"
+            [[layer]]
+            type = "button"
+            zone = [0, 0, 10, 10]
+            emits = "toque"
             "#,
         )
         .unwrap();
@@ -1382,10 +1366,10 @@ mod tests {
         assert_eq!(s.bounds(0), None);
         assert_eq!(s.bounds(1), Some([0., 0., 1920., 1080.]));
         let [x, _, w, _] = s.bounds(2).unwrap();
-        assert!(w > 40. && (x + w - 500.).abs() < 0.01, "crece hacia la izquierda");
+        assert!(w > 40. && (x + w - 500.).abs() < 0.01, "grows to the left");
         let Kind::Text(t) = &mut s.layers[2] else { panic!() };
         assert!(t.shown.len() == 4 && t.shown.starts_with("20"), "{}", t.shown);
-        // Cuando cambia la hora se pide subir la imagen nueva, una sola vez.
+        // When the time changes it asks to upload the new image, only once.
         t.shown = "1999".into();
         let quiet = Snapshot::fake(false, false, 0.);
         s.click([5., 5.]);
@@ -1393,7 +1377,7 @@ mod tests {
         assert_eq!((std::mem::take(&mut s.changed), s.effects[0].since), (vec![0], 0.));
         s.update(0.03, &quiet);
         assert!(s.changed.is_empty() && s.effects[0].since > 0.);
-        // Si cambia dos veces sin dibujarse, se sube una sola.
+        // If it changes twice without being drawn, only one is uploaded.
         for _ in 0..2 {
             let Kind::Text(t) = &mut s.layers[2] else { panic!() };
             t.shown = "1999".into();
@@ -1406,13 +1390,13 @@ mod tests {
     }
 
     #[test]
-    fn los_errores_dicen_en_que_capa() {
+    fn errors_name_the_layer() {
         for (layers, want) in [
-            ("[[capa]]\ntipo = \"imagen\"\narchivo = \"a\"\n[[capa]]\ntipo = \"imagen\"\narchivo = \"falta\"", "capa 2 (imagen): no está"),
-            ("[[capa]]\ntipo = \"imagen\"\narchivo = \"a\"\narea = [0, 0, 0, 5]", "mayores que cero"),
-            ("[[capa]]\ntipo = \"imagen\"\narchivo = \"a\"\ncolor = 1", "color"),
-            ("[[capa]]\ntipo = \"efecto\"\narchivo = \"a\"\najustes = { c = 1 }", "«c» no es un color"),
-            ("tamano = [0, 5]", "tamano"),
+            ("[[layer]]\ntype = \"image\"\nfile = \"a\"\n[[layer]]\ntype = \"image\"\nfile = \"missing\"", "layer 2 (image): not there"),
+            ("[[layer]]\ntype = \"image\"\nfile = \"a\"\narea = [0, 0, 0, 5]", "greater than zero"),
+            ("[[layer]]\ntype = \"image\"\nfile = \"a\"\ncolor = 1", "color"),
+            ("[[layer]]\ntype = \"effect\"\nfile = \"a\"\nsettings = { c = 1 }", "“c” is not a color"),
+            ("size = [0, 5]", "size"),
         ] {
             let e = build(layers).err().unwrap();
             assert!(e.contains(want), "{e}");
@@ -1420,28 +1404,28 @@ mod tests {
     }
 
     #[test]
-    fn un_fondo_ajeno_no_puede_pedir_de_mas() {
+    fn foreign_wallpapers_cannot_ask_for_too_much() {
         let mut s = build(
             r#"
-            [[capa]]
-            tipo = "boton"
-            zona = [0, 0, 9, 9]
-            emite = "x"
-            [[capa]]
-            tipo = "particulas"
-            archivos = ["a"]
-            origen = [0, 0]
-            vida = 1e30
-            velocidad = 1
-            angulo = 0
-            tamano = [1, 2]
-            evento = "x"
-            por_evento = 4000000000
-            [[capa]]
-            tipo = "imagen"
-            archivo = "a"
+            [[layer]]
+            type = "button"
+            zone = [0, 0, 9, 9]
+            emits = "x"
+            [[layer]]
+            type = "particles"
+            files = ["a"]
+            origin = [0, 0]
+            life = 1e30
+            speed = 1
+            angle = 0
+            size = [1, 2]
+            event = "x"
+            per_event = 4000000000
+            [[layer]]
+            type = "image"
+            file = "a"
             area = [-1e30, 0, 0.00001, 9]
-            correr = 1
+            scroll = 1
             "#,
         )
         .unwrap();
@@ -1452,20 +1436,20 @@ mod tests {
         }
         let mut out = Vec::new();
         s.draw(&quiet, &mut out);
-        assert_eq!(out.len(), PARTICULAS + COPIAS + 1);
-        let many = |n: usize| build(&"[[capa]]\ntipo = \"luz\"\ncentro = [0, 0]\nradio = [1, 1]\ncolor = [1, 1, 1]\n".repeat(n));
-        assert!(many(CAPAS).is_ok() && many(CAPAS + 1).err().unwrap().contains("capas"));
-        let heavy = Asset { layers: 9, ..Asset::rgba(1, 1, vec![0; IMAGENES + 1]) };
-        assert!(caben(&[heavy]).is_err());
+        assert_eq!(out.len(), MAX_PARTICLES + MAX_COPIES + 1);
+        let many = |n: usize| build(&"[[layer]]\ntype = \"light\"\ncenter = [0, 0]\nradius = [1, 1]\ncolor = [1, 1, 1]\n".repeat(n));
+        assert!(many(MAX_LAYERS).is_ok() && many(MAX_LAYERS + 1).err().unwrap().contains("layers"));
+        let heavy = Asset { layers: 9, ..Asset::rgba(1, 1, vec![0; MAX_IMAGE_BYTES + 1]) };
+        assert!(check_memory(&[heavy]).is_err());
     }
 
     #[test]
-    fn al_editar_sigue_donde_iba() {
-        let layers = |rate: u32| format!("[[capa]]\ntipo = \"particulas\"\narchivos = [\"a\"]\norigen = [0, 0]\nsiempre = true\npor_segundo = {rate}\nvida = 9\nvelocidad = 1\nangulo = 0\ntamano = [1, 2]");
+    fn editing_continues_where_it_was() {
+        let layers = |rate: u32| format!("[[layer]]\ntype = \"particles\"\nfiles = [\"a\"]\norigin = [0, 0]\nalways = true\nper_second = {rate}\nlife = 9\nspeed = 1\nangle = 0\nsize = [1, 2]");
         let count = |s: &Scene| if let Kind::Particles { live, .. } = &s.layers[0] { live.len() } else { panic!() };
         let mut old = build(&layers(10)).unwrap();
         (0..20).for_each(|_| old.update(0.1, &Snapshot::fake(false, false, 0.)));
-        assert!((19..=20).contains(&count(&old)), "salen también en silencio");
+        assert!((19..=20).contains(&count(&old)), "they come out in silence too");
         let (n, mut new) = (count(&old), build(&layers(50)).unwrap());
         new.adopt(old);
         assert_eq!((count(&new), new.time > 1.9), (n, true));

@@ -1,0 +1,22 @@
+name = "City in the rain"
+size = [1920, 1080]
+
+[[layer]]
+name = "City"
+type = "effect"
+file = "city.glsl"
+event = "lightning"
+
+[[layer]]
+name = "Rain"
+type = "effect"
+file = "rain.glsl"
+base = 0.42
+strength = 0.25
+react = "volume"
+
+[[layer]]
+name = "Click the sky: lightning"
+type = "button"
+zone = [560, 40, 800, 250]
+emits = "lightning"

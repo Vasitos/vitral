@@ -1,37 +1,33 @@
-//! El motor. El panel lo usa para que la vista previa del editor sea idéntica al fondo.
-pub mod agregar;
+//! The engine. The panel uses it so the editor's preview is identical to the wallpaper.
+#[macro_use]
+pub mod i18n;
+pub mod install;
 pub mod asset;
 pub mod audio;
-pub mod carga;
-pub mod compartir;
-mod carrera;
+pub mod legacy;
+pub mod load;
+pub mod share;
+mod race;
 pub mod config;
-pub mod efecto;
+pub mod effect;
 pub mod gfx;
-#[cfg(unix)]
-mod iconos;
-pub mod importar;
-pub mod incluidos;
+pub mod import;
+pub mod platform;
+pub mod bundled;
 pub mod scene;
-#[cfg(unix)]
-mod tapado;
-#[cfg_attr(windows, path = "ventana_windows.rs")]
-pub mod ventana;
-#[cfg(windows)]
-pub mod windows;
 
+use platform::{Os, Processes};
 use std::{process::Command, thread};
 
-/// En Windows, que un programa de consola no abra su ventana negra.
-pub fn callado(cmd: &mut Command) -> &mut Command {
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(cmd, windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+/// Keeps a console program from opening a window of its own.
+pub fn no_console(cmd: &mut Command) -> &mut Command {
+    Os::quiet(cmd);
     cmd
 }
 
-/// Lanza un programa sin esperarlo ni dejar procesos zombis.
+/// Starts a program without waiting for it or leaving zombie processes.
 pub fn spawn(cmd: &mut Command) {
-    match callado(cmd).spawn() {
+    match no_console(cmd).spawn() {
         Ok(mut child) => drop(thread::spawn(move || child.wait())),
         Err(e) => eprintln!("vitral: {:?}: {e}", cmd.get_program()),
     }

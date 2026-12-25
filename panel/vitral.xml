@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-vitral">
-    <comment>Fondo de Vitral</comment>
+    <comment>Vitral wallpaper</comment>
+    <comment xml:lang="es">Fondo de Vitral</comment>
+    <comment xml:lang="pt">Papel de parede do Vitral</comment>
+    <comment xml:lang="fr">Fond Vitral</comment>
+    <comment xml:lang="de">Vitral-Hintergrund</comment>
     <icon name="vitral"/>
     <glob pattern="*.vitral"/>
   </mime-type>

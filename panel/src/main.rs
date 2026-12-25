@@ -1,354 +1,361 @@
-//! Panel de vitral: elige fondos, los crea y ajusta cuánto gastan.
-// En Windows, sin una ventana negra de consola detrás.
+//! Vitral's panel: chooses wallpapers, creates them and sets how much they consume.
+// On Windows, no black console window behind.
 #![cfg_attr(windows, windows_subsystem = "windows")]
-mod campos;
-mod documento;
+mod platform;
+mod fields;
+mod document;
 mod editor;
-mod sistema;
-mod tema;
-mod vista;
+mod system;
+mod theme;
+mod preview;
 
 use eframe::egui::{self, Align, CornerRadius, Layout, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, Ui, WidgetInfo, Role, pos2, vec2};
-use egui_phosphor::regular as icono;
-use documento::Documento;
+use egui_phosphor::regular as glyph;
+use document::Document;
 use editor::Editor;
-use sistema::Estado;
+use platform::{Desktop, Dialogs, Order, Os, Service, State};
 use std::{
     collections::HashMap,
     sync::mpsc::{Receiver, Sender, channel},
     thread,
     time::{Duration, Instant},
 };
-use vitral::config::{Aviso as DelMotor, Config, fondos, lista};
-use tema::{Tema, fuerte};
-use vista::Vista;
+use vitral::{config::{Status, Config, wallpapers, list}, i18n, tr};
+use theme::{Theme, strong};
+use preview::Preview;
 
-/// Los mismos topes que pone `vitral.service`.
-const TOPE_CPU: f32 = 50.;
-const TOPE_MEMORIA: f32 = if cfg!(windows) { 1024. } else { 512. };
-/// Ancho de la barra lateral.
-const LATERAL: f32 = 224.;
-const CADA: Duration = Duration::from_secs(2);
-const FLUIDEZ: [(u32, &str, &str); 3] = [
-    (15, "Ahorro", "15 cuadros por segundo, para gastar lo mínimo."),
-    (30, "Equilibrado", "30 cuadros por segundo, el punto medio."),
-    (60, "Fluido", "60 cuadros por segundo, el que más gasta."),
+/// The same limits `vitral.service` sets.
+const CPU_LIMIT: f32 = 50.;
+/// Width of the sidebar.
+const SIDEBAR: f32 = 224.;
+const EVERY: Duration = Duration::from_secs(2);
+const SMOOTHNESS: [(u32, &str, &str); 3] = [
+    (15, "Saver", "15 frames per second, to use as little as possible."),
+    (30, "Balanced", "30 frames per second, the middle ground."),
+    (60, "Smooth", "60 frames per second, the one that uses the most."),
 ];
 
-enum Aviso {
-    Estado(Result<Estado, String>),
+enum Event {
+    State(Result<State, String>),
     Mini(String, Result<image::RgbaImage, String>),
-    /// Terminó de agregar: el nombre de su carpeta, o nada si se canceló.
-    Agregado(Result<Option<String>, String>),
-    /// Un fondo listo para editarse.
-    Abierto(Result<Documento, String>),
-    /// Se guardó en un archivo con ese nombre, o nada si se canceló.
-    Compartido(Result<Option<String>, String>),
-    /// Algo terminó, con un mensaje si hace falta decirlo.
-    Hecho(Result<Option<String>, String>),
+    /// Finished adding: the name of its folder, or nothing if canceled.
+    Added(Result<Option<String>, String>),
+    /// A wallpaper ready to edit.
+    Opened(Result<Document, String>),
+    /// It was saved to a file with that name, or nothing if canceled.
+    Exported(Result<Option<String>, String>),
+    /// Something finished, with a message if it needs saying.
+    Done(Result<Option<String>, String>),
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Pagina {
-    Fondos,
-    Rendimiento,
-    Ajustes,
+enum Page {
+    Wallpapers,
+    Performance,
+    Settings,
 }
 
 struct Panel {
-    tema: Tema,
-    pagina: Pagina,
+    theme: Theme,
+    page: Page,
     config: Config,
-    /// El archivo de ajustes está dañado: no se toca hasta que la persona lo decida.
-    config_rota: Option<String>,
-    sin_guardar: bool,
-    fondos: Vec<(String, String)>,
-    minis: HashMap<String, Option<TextureHandle>>,
-    monitores: Vec<(String, String)>,
-    estado: Estado,
-    aviso: DelMotor,
+    /// The settings file is broken: it is not touched until the person decides.
+    broken_config: Option<String>,
+    unsaved: bool,
+    wallpapers: Vec<(String, String)>,
+    thumbs: HashMap<String, Option<TextureHandle>>,
+    monitors: Vec<(String, String)>,
+    state: State,
+    notice: Status,
     cpu: Option<f32>,
-    medido: Option<(Instant, u64)>,
-    agregando: bool,
-    abriendo: bool,
-    compartiendo: bool,
-    /// El programa que reemplazó a este mientras estaba abierto.
-    nueva: Option<std::path::PathBuf>,
+    measured: Option<(Instant, u64)>,
+    adding: bool,
+    opening: bool,
+    sharing: bool,
+    /// The program that replaced this one while it was open.
+    fresh: Option<std::path::PathBuf>,
     logo: Option<TextureHandle>,
     editor: Option<Editor>,
-    vista: Vista,
-    por_borrar: Option<(String, String)>,
+    preview: Preview,
+    to_delete: Option<(String, String)>,
     error: Option<String>,
-    mensaje: Option<(String, Instant)>,
-    avisos: Receiver<Aviso>,
-    envia: Sender<Aviso>,
+    toast: Option<(String, Instant)>,
+    notices: Receiver<Event>,
+    sender: Sender<Event>,
     ctx: egui::Context,
 }
 
 impl Panel {
     fn new(ctx: &egui::Context) -> Self {
-        let (envia, avisos) = channel();
-        let (config, config_rota) = match Config::load() {
+        let (sender, notices) = channel();
+        let (config, broken_config) = match Config::load() {
             Ok(c) => (c, None),
             Err(e) => (Config::default(), Some(e)),
         };
         Panel {
-            tema: tema::aplicar(ctx),
-            pagina: Pagina::Fondos,
+            theme: theme::apply(ctx),
+            page: Page::Wallpapers,
             config,
-            config_rota,
-            sin_guardar: false,
-            fondos: Vec::new(),
-            minis: HashMap::new(),
-            monitores: Vec::new(),
-            estado: Estado::default(),
-            aviso: DelMotor::default(),
+            broken_config,
+            unsaved: false,
+            wallpapers: Vec::new(),
+            thumbs: HashMap::new(),
+            monitors: Vec::new(),
+            state: State::default(),
+            notice: Status::default(),
             cpu: None,
-            medido: None,
-            agregando: false,
-            abriendo: false,
-            compartiendo: false,
-            nueva: None,
+            measured: None,
+            adding: false,
+            opening: false,
+            sharing: false,
+            fresh: None,
             logo: logo(ctx),
             editor: None,
-            vista: Vista::default(),
-            por_borrar: None,
+            preview: Preview::default(),
+            to_delete: None,
             error: None,
-            mensaje: None,
-            avisos,
-            envia,
+            toast: None,
+            notices,
+            sender,
             ctx: ctx.clone(),
         }
     }
 
-    /// Empieza a mirar el sistema cada tanto.
-    fn vigilar(mut self) -> Self {
-        self.releer();
-        let (tx, ctx) = (self.envia.clone(), self.ctx.clone());
+    /// Starts watching the system every so often.
+    fn watch(mut self) -> Self {
+        self.reload();
+        let (tx, ctx) = (self.sender.clone(), self.ctx.clone());
         thread::spawn(move || {
-            while tx.send(Aviso::Estado(sistema::estado())).is_ok() {
+            while tx.send(Event::State(Os::state())).is_ok() {
                 ctx.request_repaint();
-                thread::sleep(CADA);
+                thread::sleep(EVERY);
             }
         });
         self
     }
 
-    fn aparte(&self, work: impl FnOnce() -> Aviso + Send + 'static) {
-        let (tx, ctx) = (self.envia.clone(), self.ctx.clone());
+    fn in_background(&self, work: impl FnOnce() -> Event + Send + 'static) {
+        let (tx, ctx) = (self.sender.clone(), self.ctx.clone());
         thread::spawn(move || {
             let _ = tx.send(work());
             ctx.request_repaint();
         });
     }
 
-    /// Vuelve a mirar qué fondos y monitores hay, y pide las miniaturas que falten.
-    fn releer(&mut self) {
-        self.fondos = lista();
-        self.monitores = sistema::monitores();
-        let new: Vec<_> = self.fondos.iter().map(|f| f.0.clone()).filter(|id| !self.minis.contains_key(id)).collect();
+    /// Looks again at which wallpapers and monitors there are, and requests missing thumbnails.
+    fn reload(&mut self) {
+        self.wallpapers = list();
+        self.monitors = Os::monitors();
+        let new: Vec<_> = self.wallpapers.iter().map(|f| f.0.clone()).filter(|id| !self.thumbs.contains_key(id)).collect();
         if new.is_empty() {
             return;
         }
-        self.minis.extend(new.iter().map(|id| (id.clone(), None)));
-        // De a una: dibujar varias a la vez cargaría el equipo.
-        let (tx, ctx) = (self.envia.clone(), self.ctx.clone());
+        self.thumbs.extend(new.iter().map(|id| (id.clone(), None)));
+        // One at a time: drawing several at once would load the computer.
+        let (tx, ctx) = (self.sender.clone(), self.ctx.clone());
         thread::spawn(move || {
             for id in new {
-                let img = sistema::miniatura(&fondos().join(&id), &id, &[]);
-                let _ = tx.send(Aviso::Mini(id, img));
+                let img = system::thumbnail(&wallpapers().join(&id), &id, &[]);
+                let _ = tx.send(Event::Mini(id, img));
                 ctx.request_repaint();
             }
         });
     }
 
-    /// Abre el editor; copiar un fondo grande puede tardar, así que va aparte.
-    fn editar(&mut self, id: Option<String>) {
-        self.abriendo = true;
-        self.aparte(move || Aviso::Abierto(id.map_or_else(Documento::nuevo, |id| Documento::abrir(&id))));
+    /// Opens the editor; copying a big wallpaper can take a while, so it runs in the background.
+    fn edit(&mut self, id: Option<String>) {
+        self.opening = true;
+        self.in_background(move || Event::Opened(id.map_or_else(Document::blank, |id| Document::open(&id))));
     }
 
-    /// Instala un `.vitral`, o crea un fondo con una imagen. Sin archivo, pregunta cuál.
-    fn agregar(&mut self, file: Option<String>) {
-        self.agregando = true;
-        self.aparte(move || {
-            let types = format!("*.vitral {}", sistema::IMAGENES);
-            let file = file.map_or_else(|| sistema::elegir_archivo("Elige un fondo compartido o una imagen", &types), |f| Ok(Some(f)));
-            Aviso::Agregado(file.and_then(|f| f.map(|f| sistema::agregar(&f)).transpose()))
+    /// Installs a `.vitral`, or creates a wallpaper from an image. Without a file, asks which one.
+    fn add_file(&mut self, file: Option<String>) {
+        self.adding = true;
+        self.in_background(move || {
+            let types = format!("*.vitral {}", system::IMAGES);
+            let file = file.map_or_else(|| Os::choose_file(tr!("Choose a shared wallpaper or an image"), &types), |f| Ok(Some(f)));
+            Event::Added(file.and_then(|f| f.map(|f| system::add(&f)).transpose()))
         });
     }
 
-    fn servicio(&mut self, action: &'static str) {
-        self.aparte(move || Aviso::Hecho(sistema::servicio(action).map(|_| None)));
+    fn service(&mut self, order: Order) {
+        self.in_background(move || Event::Done(Os::order(order).map(|_| None)));
     }
 
-    fn di(&mut self, text: impl Into<String>) {
-        self.mensaje = Some((text.into(), Instant::now()));
+    fn say(&mut self, text: impl Into<String>) {
+        self.toast = Some((text.into(), Instant::now()));
     }
 
-    /// Con el archivo de ajustes dañado no cambia nada: guardarlos ahora borraría los de la persona.
-    fn poner(&mut self, id: String) -> bool {
-        let ok = self.config_rota.is_none();
+    /// With a broken settings file nothing changes: saving now would erase the person's.
+    fn apply(&mut self, id: String) -> bool {
+        let ok = self.broken_config.is_none();
         if ok {
-            self.config.fondo = id;
-            self.sin_guardar = true;
+            self.config.wallpaper = id;
+            self.unsaved = true;
         }
         ok
     }
 
-    fn atender(&mut self) {
-        while let Ok(aviso) = self.avisos.try_recv() {
-            match aviso {
-                Aviso::Estado(Ok(e)) => {
+    fn receive(&mut self) {
+        while let Ok(notice) = self.notices.try_recv() {
+            match notice {
+                Event::State(Ok(e)) => {
                     let now = Instant::now();
-                    self.cpu = match (self.medido, e.cpu_ns) {
+                    self.cpu = match (self.measured, e.cpu_ns) {
                         (Some((then, before)), Some(ns)) if ns >= before => Some((ns - before) as f32 / (now - then).as_nanos().max(1) as f32 * 100.),
                         _ => None,
                     };
-                    self.medido = e.cpu_ns.map(|ns| (now, ns));
-                    self.estado = e;
-                    self.nueva = sistema::version_nueva();
-                    self.aviso = if self.estado.encendido { DelMotor::load() } else { DelMotor::default() };
-                    self.releer();
-                    // Alguien pudo cambiar los ajustes desde la terminal.
-                    if !self.sin_guardar {
+                    self.measured = e.cpu_ns.map(|ns| (now, ns));
+                    self.state = e;
+                    self.fresh = Os::newer_version();
+                    self.notice = if self.state.running { Status::load() } else { Status::default() };
+                    self.reload();
+                    // Someone may have changed the settings from the terminal.
+                    if !self.unsaved {
                         match Config::load() {
-                            Ok(c) => (self.config, self.config_rota) = (c, None),
-                            Err(e) => self.config_rota = Some(e),
+                            Ok(c) => (self.config, self.broken_config) = (c, None),
+                            Err(e) => self.broken_config = Some(e),
                         }
                     }
                 }
-                Aviso::Mini(id, Ok(img)) => {
+                Event::Mini(id, Ok(img)) => {
                     let size = [img.width() as usize, img.height() as usize];
                     let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &img);
                     let tex = self.ctx.load_texture(&id, pixels, egui::TextureOptions::LINEAR);
-                    self.minis.insert(id, Some(tex));
+                    self.thumbs.insert(id, Some(tex));
                 }
-                Aviso::Mini(id, Err(e)) => eprintln!("vitral-panel: {id}: {e}"),
-                Aviso::Agregado(result) => {
-                    self.agregando = false;
+                Event::Mini(id, Err(e)) => eprintln!("vitral-panel: {id}: {e}"),
+                Event::Added(result) => {
+                    self.adding = false;
                     match result {
                         Ok(Some(id)) => {
-                            self.releer();
-                            if self.poner(id) {
-                                self.di("Fondo agregado y puesto");
+                            self.reload();
+                            if self.apply(id) {
+                                self.say(tr!("Wallpaper added and applied"));
                             } else {
-                                self.di("Fondo agregado. Para ponerlo, arregla antes los ajustes");
+                                self.say(tr!("Wallpaper added. To apply it, fix the settings first"));
                             }
                         }
                         Ok(None) => {}
-                        Err(e) => self.error = Some(format!("No se pudo agregar el fondo: {e}")),
+                        Err(e) => self.error = Some(tr!("Could not add the wallpaper: {0}", e)),
                     }
                 }
-                Aviso::Compartido(result) => {
-                    self.compartiendo = false;
+                Event::Exported(result) => {
+                    self.sharing = false;
                     match result {
-                        Ok(Some(name)) => self.di(format!("Listo para compartir: {name}")),
+                        Ok(Some(name)) => self.say(tr!("Ready to share: {0}", name)),
                         Ok(None) => {}
-                        Err(e) => self.error = Some(format!("No se pudo guardar el archivo: {e}")),
+                        Err(e) => self.error = Some(tr!("Could not save the file: {0}", e)),
                     }
                 }
-                Aviso::Abierto(result) => {
-                    self.abriendo = false;
+                Event::Opened(result) => {
+                    self.opening = false;
                     match result {
                         Ok(doc) => self.editor = Some(Editor::new(doc)),
-                        Err(e) => self.error = Some(format!("No se pudo abrir el editor: {e}")),
+                        Err(e) => self.error = Some(tr!("Could not open the editor: {0}", e)),
                     }
                 }
-                Aviso::Hecho(Ok(text)) => {
-                    self.releer();
+                Event::Done(Ok(text)) => {
+                    self.reload();
                     if let Some(text) = text {
-                        self.di(text);
+                        self.say(text);
                     }
                 }
-                Aviso::Hecho(Err(e)) => self.error = Some(e),
-                Aviso::Estado(Err(e)) => self.error = Some(e),
+                Event::Done(Err(e)) => self.error = Some(e),
+                Event::State(Err(e)) => self.error = Some(e),
             }
         }
     }
 
-    fn lateral(&mut self, ui: &mut Ui) {
+    fn sidebar(&mut self, ui: &mut Ui) {
         ui.add_space(6.);
         ui.horizontal(|ui| {
             ui.add_space(8.);
             if let Some(logo) = &self.logo {
                 ui.add(egui::Image::new(logo).fit_to_exact_size(vec2(34., 34.)));
             }
-            ui.label(fuerte("Vitral", 22.));
+            ui.label(strong("Vitral", 22.));
         });
         ui.add_space(12.);
         ui.spacing_mut().item_spacing.y = 4.;
         for (page, icon, title) in [
-            (Pagina::Fondos, icono::IMAGES, "Fondos"),
-            (Pagina::Rendimiento, icono::GAUGE, "Rendimiento"),
-            (Pagina::Ajustes, icono::SLIDERS_HORIZONTAL, "Ajustes"),
+            (Page::Wallpapers, glyph::IMAGES, tr!("Wallpapers")),
+            (Page::Performance, glyph::GAUGE, tr!("Performance")),
+            (Page::Settings, glyph::SLIDERS_HORIZONTAL, tr!("Settings")),
         ] {
-            if self.tema.nav(ui, self.pagina == page, icon, title) {
-                self.pagina = page;
+            if self.theme.nav(ui, self.page == page, icon, title) {
+                self.page = page;
             }
         }
         ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-            let mut on = self.estado.encendido;
-            let busy = |name: &str, v: Option<u32>| format!("En pausa: {name} al {}\u{a0}%", v.unwrap_or(0));
+            let mut on = self.state.running;
+            let busy = |name: &str, v: Option<u32>| tr!("Paused: {0} at {1}", name, percent(v.unwrap_or(0)));
             let note = match self.cpu {
-                _ if on && self.aviso.pausa.is_some() => match self.aviso.pausa.as_deref() {
-                    Some("cpu") => busy("procesador", self.aviso.cpu),
-                    Some("gpu") => busy("gráfica", self.aviso.gpu),
-                    _ => "En pausa: hay algo a pantalla completa".into(),
+                _ if on && self.notice.pause.is_some() => match self.notice.pause.as_deref() {
+                    Some("cpu") => busy(tr!("processor"), self.notice.cpu),
+                    Some("gpu") => busy(tr!("graphics"), self.notice.gpu),
+                    _ => tr!("Paused: something is fullscreen").into(),
                 },
-                Some(cpu) if on => format!("{cpu:.1}\u{a0}% de CPU"),
-                _ if on => "Funcionando".into(),
-                _ if cfg!(windows) => "Se ve el fondo de Windows".into(),
-                _ => "Se ve el fondo de Plasma".into(),
+                Some(cpu) if on => tr!("{0} CPU", format!("{cpu:.1}\u{a0}%")),
+                _ if on => tr!("Running").into(),
+                _ => Os::without_vitral().into(),
             };
             let width = ui.available_width();
             ui.allocate_ui(vec2(width, 72.), |ui| {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 0)).show(ui, |ui| {
-                    if self.tema.fila(ui, if on { "Encendido" } else { "Apagado" }, &note, &mut on) {
-                        self.estado.encendido = on;
-                        self.servicio(if on { "start" } else { "stop" });
+                    if self.theme.toggle_row(ui, if on { tr!("On") } else { tr!("Off") }, &note, &mut on) {
+                        self.state.running = on;
+                        self.service(if on { Order::Start } else { Order::Stop });
                     }
                 });
             });
         });
     }
 
-    fn titulo(&self, ui: &mut Ui, title: &str, note: &str) {
+    fn title(&self, ui: &mut Ui, title: &str, note: &str) {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.;
-            ui.label(fuerte(title, 25.));
-            self.tema.nota(ui, note);
+            ui.label(strong(title, 25.));
+            self.theme.note(ui, note);
         });
     }
 
-    fn fondos(&mut self, ui: &mut Ui) {
+    fn wallpapers(&mut self, ui: &mut Ui) {
+        let title = |ui: &mut Ui| ui.label(strong(tr!("Wallpapers"), 25.));
+        // In some languages the title and the buttons do not fit together in a small window.
+        let wide = ui.available_width() >= 430.;
+        if !wide {
+            title(ui);
+        }
         ui.horizontal(|ui| {
-            ui.label(fuerte("Fondos", 25.));
-            let free = self.libre();
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let r = ui.add_enabled(free, self.tema.principal(format!("{}  Crear", icono::PAINT_BRUSH)));
-                if r.on_hover_text("Arma un fondo con imágenes, efectos y texto").clicked() {
-                    self.editar(None);
+            if wide {
+                title(ui);
+            }
+            let free = self.free();
+            ui.with_layout(if wide { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) }, |ui| {
+                let r = ui.add_enabled(free, self.theme.primary(format!("{}  {}", glyph::PAINT_BRUSH, tr!("Create"))));
+                if r.on_hover_text(tr!("Build a wallpaper from images, effects and text")).clicked() {
+                    self.edit(None);
                 }
-                let r = ui.add_enabled(free, egui::Button::new("Abrir archivo").min_size(vec2(0., 40.)));
-                if r.on_hover_text("Un fondo compartido (.vitral), una imagen o un GIF").clicked() {
-                    self.agregar(None);
+                let r = ui.add_enabled(free, egui::Button::new(tr!("Open file")).min_size(vec2(0., 40.)));
+                if r.on_hover_text(tr!("A shared wallpaper (.vitral), an image or a GIF")).clicked() {
+                    self.add_file(None);
                 }
                 if !free {
-                    ui.add(egui::Spinner::new().size(18.).color(self.tema.acento));
+                    ui.add(egui::Spinner::new().size(18.).color(self.theme.accent));
                 }
             });
         });
-        // Debajo de los botones: a su lado no cabe en una ventana chica.
-        self.tema.nota(ui, "Haz clic en uno para ponerlo.");
+        // Below the buttons: next to them it does not fit in a small window.
+        self.theme.note(ui, tr!("Click one to apply it."));
         ui.add_space(14.);
-        if self.fondos.is_empty() {
-            self.tema.tarjeta(ui, |ui| {
+        if self.wallpapers.is_empty() {
+            self.theme.card(ui, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(30.);
-                    ui.label(RichText::new(icono::IMAGE).size(40.).color(self.tema.tenue));
-                    ui.label(fuerte("Todavía no hay fondos", 17.));
-                    self.tema.nota(ui, "Usa «Crear» para armar uno, o abre uno que te compartieron.");
+                    ui.label(RichText::new(glyph::IMAGE).size(40.).color(self.theme.muted));
+                    ui.label(strong(tr!("No wallpapers yet"), 17.));
+                    self.theme.note(ui, tr!("Use “Create” to build one, or open one someone shared with you."));
                     ui.add_space(30.);
                 });
             });
@@ -359,32 +366,32 @@ impl Panel {
         let columns = ((width + gap) / (250. + gap)).floor().max(1.);
         let size = vec2(((width + gap) / columns - gap).min(380.), 0.);
         ui.spacing_mut().item_spacing = vec2(gap, gap);
-        let all = self.fondos.clone();
+        let all = self.wallpapers.clone();
         for row in all.chunks(columns as usize) {
-            ui.horizontal(|ui| row.iter().for_each(|(id, name)| self.fondo(ui, size.x, id, name)));
+            ui.horizontal(|ui| row.iter().for_each(|(id, name)| self.wallpaper(ui, size.x, id, name)));
         }
     }
 
-    fn fondo(&mut self, ui: &mut Ui, width: f32, id: &str, name: &str) {
-        let t = self.tema;
-        let on = self.config.fondo == id;
+    fn wallpaper(&mut self, ui: &mut Ui, width: f32, id: &str, name: &str) {
+        let t = self.theme;
+        let on = self.config.wallpaper == id;
         let picture = width * 9. / 16.;
         let (rect, r) = ui.allocate_exact_size(vec2(width, picture + 52.), Sense::click());
-        r.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), on, format!("Fondo {name}")));
+        r.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), on, tr!("Wallpaper {0}", name)));
         let hot = r.hovered() || r.has_focus();
-        ui.painter().rect_filled(rect, CornerRadius::same(12), tema::mix(t.tarjeta, t.texto, if hot { 0.07 } else { 0. }));
+        ui.painter().rect_filled(rect, CornerRadius::same(12), theme::mix(t.card, t.text, if hot { 0.07 } else { 0. }));
         let top = Rect::from_min_size(rect.min, vec2(width, picture));
         let round = CornerRadius { nw: 12, ne: 12, sw: 0, se: 0 };
-        match self.minis.get(id) {
+        match self.thumbs.get(id) {
             Some(Some(tex)) => egui::Image::new(tex).corner_radius(round).paint_at(ui, top),
             _ => {
-                ui.painter().rect_filled(top, round, tema::mix(t.tarjeta, t.texto, 0.08));
-                ui.painter().text(top.center(), egui::Align2::CENTER_CENTER, icono::IMAGE, egui::FontId::proportional(32.), t.tenue);
+                ui.painter().rect_filled(top, round, theme::mix(t.card, t.text, 0.08));
+                ui.painter().text(top.center(), egui::Align2::CENTER_CENTER, glyph::IMAGE, egui::FontId::proportional(32.), t.muted);
             }
         }
-        let line = Stroke::new(if on { 2. } else { 1. }, if on { t.acento } else if hot { t.tenue } else { t.borde });
+        let line = Stroke::new(if on { 2. } else { 1. }, if on { t.accent } else if hot { t.muted } else { t.border });
         ui.painter().rect_stroke(rect, CornerRadius::same(12), line, StrokeKind::Inside);
-        t.foco(ui, &r, rect, 12);
+        t.focus_ring(ui, &r, rect, 12);
 
         let bottom = Rect::from_min_max(pos2(rect.left() + 14., top.bottom()), pos2(rect.right() - 8., rect.bottom()));
         let mut foot = ui.new_child(egui::UiBuilder::new().max_rect(bottom).layout(Layout::right_to_left(Align::Center)));
@@ -392,48 +399,48 @@ impl Panel {
         foot.spacing_mut().item_spacing.x = 4.;
         if on {
             foot.add_space(6.);
-            foot.label(RichText::new(format!("{} En uso", icono::CHECK_CIRCLE)).size(13.5).color(t.acento_texto));
-        } else if t.icono(&mut foot, icono::TRASH, &format!("Quitar {name}"), true) {
-            self.por_borrar = Some((id.into(), name.into()));
+            foot.label(RichText::new(format!("{} {}", glyph::CHECK_CIRCLE, tr!("In use"))).size(13.5).color(t.accent_text));
+        } else if t.icon_button(&mut foot, glyph::TRASH, &tr!("Remove {0}", name), true) {
+            self.to_delete = Some((id.into(), name.into()));
         }
-        if t.icono(&mut foot, icono::PENCIL_SIMPLE, &format!("Editar {name}"), self.libre()) {
-            self.editar(Some(id.into()));
+        if t.icon_button(&mut foot, glyph::PENCIL_SIMPLE, &tr!("Edit {0}", name), self.free()) {
+            self.edit(Some(id.into()));
         }
-        if t.icono(&mut foot, icono::SHARE_NETWORK, &format!("Compartir {name}"), self.libre()) {
-            self.compartiendo = true;
+        if t.icon_button(&mut foot, glyph::SHARE_NETWORK, &tr!("Share {0}", name), self.free()) {
+            self.sharing = true;
             let id = id.to_string();
-            self.aparte(move || Aviso::Compartido(sistema::compartir(&id)));
+            self.in_background(move || Event::Exported(system::share(&id)));
         }
-        foot.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(fuerte(name, 15.)).truncate()));
+        foot.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(strong(name, 15.)).truncate()));
         if r.clicked() && !on {
-            self.config.fondo = id.into();
-            self.sin_guardar = true;
-            self.di(format!("Ahora se ve «{name}»"));
+            self.config.wallpaper = id.into();
+            self.unsaved = true;
+            self.say(tr!("Now showing “{0}”", name));
         }
     }
 
-    fn rendimiento(&mut self, ui: &mut Ui) {
-        let t = self.tema;
-        self.titulo(ui, "Rendimiento", "Cuánto puede gastar el fondo en tu equipo.");
+    fn performance(&mut self, ui: &mut Ui) {
+        let t = self.theme;
+        self.title(ui, tr!("Performance"), tr!("How much the wallpaper may use on your computer."));
         ui.add_space(14.);
         ui.columns(2, |c| {
-            let cpu = self.cpu.filter(|_| self.estado.encendido);
-            let mem = self.estado.memoria.filter(|_| self.estado.encendido).map(|m| m as f32 / 1_048_576.);
+            let cpu = self.cpu.filter(|_| self.state.running);
+            let mem = self.state.memory.filter(|_| self.state.running).map(|m| m as f32 / 1_048_576.);
             let show = |v: Option<f32>, f: fn(f32) -> String| v.map_or("—".into(), f);
-            t.tarjeta(&mut c[0], |ui| t.medidor(ui, "Uso de un núcleo", &show(cpu, |v| format!("{v:.1}\u{a0}%")), &format!("tope {TOPE_CPU:.0}\u{a0}%"), cpu.unwrap_or(0.) / TOPE_CPU));
-            t.tarjeta(&mut c[1], |ui| t.medidor(ui, "Memoria", &show(mem, |v| format!("{v:.0} MB")), &format!("tope {TOPE_MEMORIA:.0} MB"), mem.unwrap_or(0.) / TOPE_MEMORIA));
+            t.card(&mut c[0], |ui| t.meter(ui, tr!("Use of one core"), &show(cpu, |v| format!("{v:.1}\u{a0}%")), &tr!("limit {0}", percent(CPU_LIMIT as u32)), cpu.unwrap_or(0.) / CPU_LIMIT));
+            t.card(&mut c[1], |ui| t.meter(ui, tr!("Memory"), &show(mem, |v| format!("{v:.0} MB")), &tr!("limit {0}", format!("{:.0} MB", Os::MEMORY_LIMIT)), mem.unwrap_or(0.) / Os::MEMORY_LIMIT));
         });
-        t.nota(ui, format!("Los topes los hace cumplir {}: aunque algo falle, el fondo no puede pasarse.", if cfg!(windows) { "Windows" } else { "Linux" }));
+        t.note(ui, tr!("{0} enforces these limits: even if something fails, the wallpaper cannot go over them.", Os::NAME));
         ui.add_space(14.);
 
-        ui.label(fuerte("Fluidez", 17.));
+        ui.label(strong(tr!("Smoothness"), 17.));
         let wide = (ui.available_width() - 24.) / 3.;
-        let size = if wide >= 190. { vec2(wide, 88.) } else { vec2(ui.available_width(), 62.) };
+        let size = if wide >= 190. { vec2(wide, 88.) } else { vec2(ui.available_width(), 80.) };
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = vec2(12., 10.);
             ui.horizontal_wrapped(|ui| {
-                for (fps, title, note) in FLUIDEZ {
-                    if t.opcion(ui, size, self.config.fps == fps, title, note) {
+                for (fps, title, note) in SMOOTHNESS {
+                    if t.option_card(ui, size, self.config.fps == fps, i18n::tr(title), i18n::tr(note)) {
                         self.config.fps = fps;
                     }
                 }
@@ -441,53 +448,73 @@ impl Panel {
         });
         ui.add_space(14.);
 
-        t.tarjeta(ui, |ui| {
-            t.fila(ui, "Detener mientras juego", "Con algo a pantalla completa, el fondo se detiene en todos los monitores.", &mut self.config.pausar_en_juegos);
+        t.card(ui, |ui| {
+            t.toggle_row(ui, tr!("Pause while gaming"), tr!("With something fullscreen, the wallpaper pauses on every monitor."), &mut self.config.pause_in_games);
             ui.separator();
             let c = &mut self.config;
-            t.fila(ui, "Detener si el equipo está ocupado", "Se detiene cuando el uso pasa del límite y vuelve solo cuando baja. Un clic en el fondo lo despierta 30 segundos.", &mut c.pausar_con_carga);
-            ui.add_enabled_ui(c.pausar_con_carga, |ui| {
-                let now = |v: Option<u32>| v.map_or("sin medir".into(), |v| format!("ahora {v}\u{a0}%"));
-                t.porcentaje(ui, "Límite del procesador", &now(self.aviso.cpu), &mut c.limite_cpu, 20);
-                t.porcentaje(ui, "Límite de la gráfica", &now(self.aviso.gpu), &mut c.limite_gpu, 20);
+            t.toggle_row(ui, tr!("Pause when the computer is busy"), tr!("It pauses when usage goes over the limit and comes back on its own. A click on the wallpaper wakes it for 30 seconds."), &mut c.pause_on_load);
+            ui.add_enabled_ui(c.pause_on_load, |ui| {
+                let now = |v: Option<u32>| v.map_or(tr!("not measured").into(), |v| tr!("now {0}", percent(v)).replace(' ', "\u{a0}"));
+                t.percent_row(ui, tr!("Processor limit"), &now(self.notice.cpu), &mut c.cpu_limit, 20);
+                t.percent_row(ui, tr!("Graphics limit"), &now(self.notice.gpu), &mut c.gpu_limit, 20);
             });
             ui.separator();
-            let mut percent = (c.brillo * 100.).round() as u32;
-            if t.porcentaje(ui, "Brillo del fondo", "", &mut percent, 20) {
-                c.brillo = percent as f32 / 100.;
+            let mut percent = (c.brightness * 100.).round() as u32;
+            if t.percent_row(ui, tr!("Wallpaper brightness"), "", &mut percent, 20) {
+                c.brightness = percent as f32 / 100.;
             }
         });
-        t.nota(ui, "En un monitor tapado por una ventana no se dibuja nada.");
+        t.note(ui, tr!("Nothing is drawn on a monitor covered by a window."));
     }
 
-    fn ajustes(&mut self, ui: &mut Ui) {
-        let t = self.tema;
-        self.titulo(ui, "Ajustes", "Se guardan solos y se aplican al momento.");
+    fn settings(&mut self, ui: &mut Ui) {
+        let t = self.theme;
+        self.title(ui, tr!("Settings"), tr!("Saved automatically and applied right away."));
         ui.add_space(14.);
-        ui.label(fuerte("El fondo", 17.));
-        t.tarjeta(ui, |ui| {
-            t.fila(ui, "Bailar con la música", "Escucha lo que suena por tus parlantes, nunca el micrófono.", &mut self.config.musica);
-            ui.separator();
-            t.fila(ui, "Responder a los clics", "Las zonas interactivas del fondo, como el agua del lago.", &mut self.config.clics);
-            // En Windows los iconos los sigue mostrando Windows.
-            if cfg!(unix) {
-                ui.separator();
-                t.fila(ui, "Iconos del escritorio", "Muestra lo que tengas en tu carpeta Escritorio.", &mut self.config.iconos);
+        let title = ui.label(strong(tr!("Language"), 17.));
+        t.card(ui, |ui| {
+            let now = i18n::LANGUAGES.iter().position(|l| l.0 == self.config.language);
+            let system = tr!("Same as the system");
+            let mut chosen = None;
+            let list = egui::ComboBox::from_id_salt("language").width(240.).selected_text(editor::with_icon(glyph::TRANSLATE, now.map_or(system, |i| i18n::LANGUAGES[i].1)));
+            let r = list.show_ui(ui, |ui| {
+                for (i, (code, name)) in [("", system)].into_iter().chain(i18n::LANGUAGES).enumerate() {
+                    if t.list_row(ui, now.map_or(0, |n| n + 1) == i, name) {
+                        chosen = Some(code);
+                    }
+                }
+            });
+            r.response.labelled_by(title.id);
+            if let Some(code) = chosen {
+                self.config.language = code.into();
+                i18n::set(code);
+                self.wallpapers = vitral::config::list();
             }
         });
         ui.add_space(14.);
-        ui.label(fuerte("Monitores", 17.));
-        t.tarjeta(ui, |ui| {
-            if self.monitores.is_empty() {
-                t.nota(ui, "No se detectó ningún monitor.");
+        ui.label(strong(tr!("The wallpaper"), 17.));
+        t.card(ui, |ui| {
+            t.toggle_row(ui, tr!("Dance to the music"), tr!("Listens to what your speakers play, never the microphone."), &mut self.config.music);
+            ui.separator();
+            t.toggle_row(ui, tr!("Respond to clicks"), tr!("The interactive areas of the wallpaper, like the water in the lake."), &mut self.config.clicks);
+            if Os::DRAWS_ICONS {
+                ui.separator();
+                t.toggle_row(ui, tr!("Desktop icons"), tr!("Shows what is in your Desktop folder."), &mut self.config.icons);
             }
-            for (i, (name, size)) in self.monitores.iter().enumerate() {
+        });
+        ui.add_space(14.);
+        ui.label(strong(tr!("Monitors"), 17.));
+        t.card(ui, |ui| {
+            if self.monitors.is_empty() {
+                t.note(ui, tr!("No monitor was detected."));
+            }
+            for (i, (name, size)) in self.monitors.iter().enumerate() {
                 if i > 0 {
                     ui.separator();
                 }
-                let off = &mut self.config.monitores_apagados;
+                let off = &mut self.config.disabled_monitors;
                 let mut on = !off.contains(name);
-                if t.fila(ui, name, size, &mut on) {
+                if t.toggle_row(ui, name, size, &mut on) {
                     off.retain(|m| m != name);
                     if !on {
                         off.push(name.clone());
@@ -496,46 +523,46 @@ impl Panel {
             }
         });
         ui.add_space(14.);
-        ui.label(fuerte("Arranque", 17.));
-        t.tarjeta(ui, |ui| {
-            let mut on = self.estado.al_iniciar;
-            if t.fila(ui, "Abrir con la sesión", "El fondo arranca cuando inicias sesión.", &mut on) {
-                self.estado.al_iniciar = on;
-                self.servicio(if on { "enable" } else { "disable" });
+        ui.label(strong(tr!("Startup"), 17.));
+        t.card(ui, |ui| {
+            let mut on = self.state.at_login;
+            if t.toggle_row(ui, tr!("Start at login"), tr!("The wallpaper starts when you log in."), &mut on) {
+                self.state.at_login = on;
+                self.service(if on { Order::Enable } else { Order::Disable });
             }
         });
     }
 
-    /// No hay otra cosa a medias con los fondos.
-    fn libre(&self) -> bool {
-        !self.agregando && !self.abriendo && !self.compartiendo
+    /// Nothing else is in progress with the wallpapers.
+    fn free(&self) -> bool {
+        !self.adding && !self.opening && !self.sharing
     }
 
-    fn problemas(&mut self, ui: &mut Ui) {
-        let t = self.tema;
-        if let Some(new) = self.nueva.clone() {
-            let accent = egui::Frame::new().fill(tema::mix(t.fondo, t.acento, 0.12)).stroke(Stroke::new(1., t.acento)).corner_radius(10).inner_margin(14);
+    fn problems(&mut self, ui: &mut Ui) {
+        let t = self.theme;
+        if let Some(new) = self.fresh.clone() {
+            let accent = egui::Frame::new().fill(theme::mix(t.background, t.accent, 0.12)).stroke(Stroke::new(1., t.accent)).corner_radius(10).inner_margin(14);
             accent.show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(fuerte("Se instaló una versión nueva", 15.));
-                t.nota(ui, "Esta ventana sigue siendo la anterior.");
-                if ui.button("Abrir la nueva").clicked() {
+                ui.label(strong(tr!("A new version was installed"), 15.));
+                t.note(ui, tr!("This window is still the old one."));
+                if ui.button(tr!("Open the new one")).clicked() {
                     vitral::spawn(&mut std::process::Command::new(new));
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
             ui.add_space(12.);
         }
-        let frame = || egui::Frame::new().fill(tema::mix(t.fondo, t.error, 0.12)).stroke(Stroke::new(1., t.error)).corner_radius(10).inner_margin(14);
-        if let Some(e) = self.config_rota.clone() {
+        let frame = || egui::Frame::new().fill(theme::mix(t.background, t.error, 0.12)).stroke(Stroke::new(1., t.error)).corner_radius(10).inner_margin(14);
+        if let Some(e) = self.broken_config.clone() {
             frame().show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(fuerte(format!("{}  El archivo de ajustes tiene un error", icono::WARNING), 15.));
-                t.nota(ui, format!("{e}\nCorrígelo a mano, o vuelve a los ajustes de fábrica."));
-                if ui.button("Volver a los ajustes de fábrica").clicked() {
+                ui.label(strong(format!("{}  {}", glyph::WARNING, tr!("The settings file has an error")), 15.));
+                t.note(ui, format!("{e}\n{}", tr!("Fix it by hand, or go back to the default settings.")));
+                if ui.button(tr!("Restore default settings")).clicked() {
                     self.config = Config::default();
-                    self.config_rota = None;
-                    self.sin_guardar = true;
+                    self.broken_config = None;
+                    self.unsaved = true;
                 }
             });
             ui.add_space(12.);
@@ -545,11 +572,11 @@ impl Panel {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("Cerrar").clicked() {
+                        if ui.button(tr!("Close")).clicked() {
                             self.error = None;
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.add(egui::Label::new(format!("{}  {e}", icono::WARNING)).wrap());
+                            ui.add(egui::Label::new(format!("{}  {e}", glyph::WARNING)).wrap());
                         });
                     });
                 });
@@ -558,42 +585,42 @@ impl Panel {
         }
     }
 
-    fn confirmar(&mut self, ctx: &egui::Context) {
-        let Some((id, name)) = self.por_borrar.clone() else { return };
-        let modal = egui::Modal::new(egui::Id::unique("quitar")).frame(egui::Frame::popup(&ctx.global_style()).inner_margin(22)).show(ctx, |ui| {
+    fn confirm(&mut self, ctx: &egui::Context) {
+        let Some((id, name)) = self.to_delete.clone() else { return };
+        let modal = egui::Modal::new(egui::Id::unique("remove")).frame(egui::Frame::popup(&ctx.global_style()).inner_margin(22)).show(ctx, |ui| {
             ui.set_width(360.);
-            ui.label(fuerte(format!("¿Quitar «{name}»?"), 18.));
-            self.tema.nota(ui, "Se mueve a la papelera; desde ahí lo puedes recuperar.");
+            ui.label(strong(tr!("Remove “{0}”?", name), 18.));
+            self.theme.note(ui, tr!("It goes to the trash; you can restore it from there."));
             ui.add_space(10.);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let yes = ui.button(RichText::new("Mover a la papelera").color(self.tema.error)).clicked();
-                (yes, ui.button("Cancelar").clicked())
+                let yes = ui.button(RichText::new(tr!("Move to trash")).color(self.theme.error)).clicked();
+                (yes, ui.button(tr!("Cancel")).clicked())
             }).inner
         });
         let (yes, no) = modal.inner;
         if yes {
-            self.minis.remove(&id);
-            self.aparte(move || Aviso::Hecho(sistema::a_la_papelera(&id).map(|_| Some(format!("«{name}» está en la papelera")))));
+            self.thumbs.remove(&id);
+            self.in_background(move || Event::Done(system::trash(&id).map(|_| Some(tr!("“{0}” is in the trash", name)))));
         }
         if yes || no || modal.should_close() {
-            self.por_borrar = None;
+            self.to_delete = None;
         }
     }
 
-    fn mensaje(&mut self, ctx: &egui::Context) {
-        let Some((text, since)) = &self.mensaje else { return };
+    fn toast(&mut self, ctx: &egui::Context) {
+        let Some((text, since)) = &self.toast else { return };
         let left = Duration::from_secs(4).saturating_sub(since.elapsed());
         if left.is_zero() {
-            self.mensaje = None;
+            self.toast = None;
             return;
         }
         ctx.request_repaint_after(left);
-        // Centrado sobre la página, sin tapar la barra lateral.
-        let room = ctx.content_rect().width() - LATERAL;
-        egui::Area::new(egui::Id::unique("mensaje")).anchor(egui::Align2::CENTER_BOTTOM, vec2(LATERAL / 2., -20.)).interactable(false).show(ctx, |ui| {
+        // Centered over the page, without covering the sidebar.
+        let room = ctx.content_rect().width() - SIDEBAR;
+        egui::Area::new(egui::Id::unique("message")).anchor(egui::Align2::CENTER_BOTTOM, vec2(SIDEBAR / 2., -20.)).interactable(false).show(ctx, |ui| {
             ui.set_max_width(room - 48.);
-            egui::Frame::new().fill(self.tema.texto).corner_radius(10).inner_margin(egui::Margin::symmetric(16, 10)).show(ui, |ui| {
-                ui.add(egui::Label::new(RichText::new(format!("{}  {text}", icono::CHECK)).color(self.tema.fondo)).truncate());
+            egui::Frame::new().fill(self.theme.text).corner_radius(10).inner_margin(egui::Margin::symmetric(16, 10)).show(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new(format!("{}  {text}", glyph::CHECK)).color(self.theme.background)).truncate());
             });
         });
     }
@@ -601,104 +628,111 @@ impl Panel {
 
 impl eframe::App for Panel {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
-        self.atender();
+        self.receive();
         if self.editor.is_some() {
-            self.pintar_editor(ui);
+            self.paint_editor(ui);
         } else {
-            self.pintar(ui);
-            self.vista.soltar(ui);
+            self.paint(ui);
+            self.preview.release(ui);
         }
-        self.guardar();
+        self.save();
     }
 }
 
 impl Panel {
-    fn pintar_editor(&mut self, ui: &mut Ui) {
+    fn paint_editor(&mut self, ui: &mut Ui) {
         let Some(editor) = &mut self.editor else { return };
-        let out = editor.pintar(ui, self.tema, &mut self.vista);
-        if let Some((id, poner)) = out.guardado {
-            self.minis.remove(&id);
-            self.releer();
-            if poner && !self.poner(id) {
-                self.error = Some("El fondo se guardó, pero no se puso: primero hay que arreglar los ajustes.".into());
+        let out = editor.paint(ui, self.theme, &mut self.preview);
+        if let Some((id, apply)) = out.saved {
+            self.thumbs.remove(&id);
+            self.reload();
+            if apply && !self.apply(id) {
+                self.error = Some(tr!("The wallpaper was saved but not applied: the settings must be fixed first.").into());
             }
         }
-        if out.cerrar {
+        if out.close {
             self.editor = None;
         }
     }
 
-    fn pintar(&mut self, ui: &mut Ui) {
+    fn paint(&mut self, ui: &mut Ui) {
         let before = self.config.clone();
-        let t = self.tema;
-        let side = egui::Frame::new().fill(t.barra).inner_margin(12);
-        egui::Panel::left("lateral").exact_size(LATERAL).resizable(false).frame(side).show(ui, |ui| self.lateral(ui));
-        let body = egui::Frame::new().fill(t.fondo);
+        let t = self.theme;
+        let side = egui::Frame::new().fill(t.toolbar).inner_margin(12);
+        egui::Panel::left("sidebar").exact_size(SIDEBAR).resizable(false).frame(side).show(ui, |ui| self.sidebar(ui));
+        let body = egui::Frame::new().fill(t.background);
         egui::CentralPanel::default().frame(body).show(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt(self.pagina as u8).auto_shrink(false).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).show(ui, |ui| {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(28, 22)).show(ui, |ui| {
                     ui.set_width(ui.available_width().min(1240.));
-                    self.problemas(ui);
-                    if self.config_rota.is_some() {
+                    self.problems(ui);
+                    if self.broken_config.is_some() {
                         ui.disable();
                     }
-                    match self.pagina {
-                        Pagina::Fondos => self.fondos(ui),
-                        Pagina::Rendimiento => self.rendimiento(ui),
-                        Pagina::Ajustes => self.ajustes(ui),
+                    match self.page {
+                        Page::Wallpapers => self.wallpapers(ui),
+                        Page::Performance => self.performance(ui),
+                        Page::Settings => self.settings(ui),
                     }
                 });
             });
         });
         let ctx = self.ctx.clone();
-        self.confirmar(&ctx);
-        self.mensaje(&ctx);
-        self.sin_guardar |= self.config != before && self.config_rota.is_none();
+        self.confirm(&ctx);
+        self.toast(&ctx);
+        self.unsaved |= self.config != before && self.broken_config.is_none();
     }
 
-    fn guardar(&mut self) {
-        // Al arrastrar el brillo se guarda al soltar, no en cada paso.
-        if self.sin_guardar && !self.ctx.input(|i| i.pointer.any_down()) {
-            self.sin_guardar = false;
+    fn save(&mut self) {
+        // While dragging the brightness it is saved on release, not on every step.
+        if self.unsaved && !self.ctx.input(|i| i.pointer.any_down()) {
+            self.unsaved = false;
             if let Err(e) = self.config.save() {
-                self.error = Some(format!("No se pudo guardar: {e}"));
+                self.error = Some(tr!("Could not save: {0}", e));
             }
         }
     }
 }
 
-fn dibujo() -> Option<vitral::asset::Asset> {
-    // El dibujo mide 64: así queda nítido también en pantallas densas.
+fn percent(v: u32) -> String {
+    format!("{v}\u{a0}%")
+}
+
+fn logo_image() -> Option<vitral::asset::Asset> {
+    // The drawing measures 64: that keeps it sharp on dense screens too.
     let svg = include_str!("../vitral.svg").replacen("viewBox", "width=\"128\" height=\"128\" viewBox", 1);
     vitral::asset::render_svg(svg.as_bytes(), &Default::default()).ok()
 }
 
 fn logo(ctx: &egui::Context) -> Option<TextureHandle> {
-    let img = dibujo()?;
+    let img = logo_image()?;
     let size = img.canvas.map(|v| v as usize);
     Some(ctx.load_texture("logo", egui::ColorImage::from_rgba_premultiplied(size, &img.data), egui::TextureOptions::LINEAR))
 }
 
 fn main() -> eframe::Result {
-    // Así arranca el fondo con la sesión en Windows.
-    if std::env::args().nth(1).is_some_and(|a| a == "--fondo") {
-        if let Err(e) = sistema::servicio("start") {
+    // This is how the wallpaper starts with the session on Windows.
+    if std::env::args().nth(1).is_some_and(|a| a == "--background" || a == "--fondo") {
+        if let Err(e) = Os::order(Order::Start) {
             eprintln!("{e}");
         }
         return Ok(());
     }
-    documento::limpiar_borradores();
-    let ready = sistema::preparar();
+    vitral::legacy::migrate();
+    i18n::set(&Config::load().unwrap_or_default().language);
+    document::clean_drafts();
+    // The first time, the wallpaper turns on by itself.
+    let ready = vitral::bundled::refresh().and_then(|first| if first { Os::order(Order::Start) } else { Ok(()) });
     let view = egui::ViewportBuilder::default().with_app_id("vitral").with_title("Vitral").with_inner_size([1240., 760.]).with_min_inner_size([640., 480.]);
-    // En Linux el icono sale de `vitral.desktop`; en Windows hay que darlo aquí.
-    let icon = dibujo().map(|a| egui::IconData { width: a.canvas[0] as u32, height: a.canvas[1] as u32, rgba: a.data }).unwrap_or_default();
+    // On Linux the icon comes from `vitral.desktop`; on Windows it must be given here.
+    let icon = logo_image().map(|a| egui::IconData { width: a.canvas[0] as u32, height: a.canvas[1] as u32, rgba: a.data }).unwrap_or_default();
     let view = view.with_icon(icon);
     eframe::run_native("vitral", eframe::NativeOptions { viewport: view, ..Default::default() }, Box::new(|cc| {
-        let mut panel = Panel::new(&cc.egui_ctx).vigilar();
+        let mut panel = Panel::new(&cc.egui_ctx).watch();
         panel.error = ready.err();
-        // Así llega un .vitral abierto desde el explorador de archivos.
+        // This is how a .vitral opened from the file manager arrives.
         if let Some(file) = std::env::args().nth(1) {
-            panel.agregar(Some(file));
+            panel.add_file(Some(file));
         }
         Ok(Box::new(panel))
     }))
@@ -709,46 +743,46 @@ mod tests {
     use super::*;
     use egui::{Shape, epaint::ClippedShape, vec2};
 
-    const LARGO: &str = "Un nombre de fondo larguísimo que nadie debería poner pero alguien pondrá";
-    const PEGADO: &str = "IMG_20261224_WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
+    const LONG: &str = "An extremely long wallpaper name that nobody should choose but someone will";
+    const UNBROKEN: &str = "IMG_20261224_WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
 
-    fn aplanar(shape: &Shape, clip: Rect, texts: &mut Vec<(String, Rect, Rect)>, boxes: &mut Vec<(Rect, usize)>) {
+    fn flatten_shape(shape: &Shape, clip: Rect, texts: &mut Vec<(String, Rect, Rect)>, boxes: &mut Vec<(Rect, usize)>) {
         match shape {
-            Shape::Vec(all) => all.iter().for_each(|s| aplanar(s, clip, texts, boxes)),
+            Shape::Vec(all) => all.iter().for_each(|s| flatten_shape(s, clip, texts, boxes)),
             Shape::Text(t) if !t.galley.text().trim().is_empty() => texts.push((t.galley.text().into(), t.visual_bounding_rect(), clip)),
             Shape::Rect(r) if r.rect.intersect(clip).is_positive() => boxes.push((r.rect.intersect(clip), texts.len())),
             _ => {}
         }
     }
 
-    /// Textos que se salen de su botón o tarjeta, que se cortan a los lados, que pisan a otro o que algo tapa.
-    fn desbordes(shapes: &[ClippedShape]) -> Vec<String> {
+    /// Texts that go out of their button or card, get cut at the sides, overlap another or are covered by something.
+    fn overflows(shapes: &[ClippedShape]) -> Vec<String> {
         let (mut texts, mut boxes) = (Vec::new(), Vec::new());
-        shapes.iter().for_each(|s| aplanar(&s.shape, s.clip_rect, &mut texts, &mut boxes));
+        shapes.iter().for_each(|s| flatten_shape(&s.shape, s.clip_rect, &mut texts, &mut boxes));
         let mut bad = Vec::new();
         for (i, (text, r, clip)) in texts.iter().enumerate() {
             if r.left() < clip.left() - 1. || r.right() > clip.right() + 1. {
-                // Los campos de texto se desplazan por dentro.
+                // Text fields scroll inside.
                 if clip.height() < 40. {
                     continue;
                 }
-                bad.push(format!("cortado: {text:?} {r:?}"));
+                bad.push(format!("cut: {text:?} {r:?}"));
             }
-            // Lo que tapa el borde de una lista que se desplaza no cuenta.
+            // What the edge of a scrolling list covers does not count.
             let r = &r.intersect(Rect::from_x_y_ranges(r.x_range(), clip.y_range()));
             for (b, _) in boxes.iter().filter(|(b, _)| r.height() > 3. && b.contains(r.center()) && !b.expand(1.).contains_rect(*r)) {
-                bad.push(format!("se sale: {text:?} {r:?} de {b:?}"));
+                bad.push(format!("out of its box: {text:?} {r:?} of {b:?}"));
             }
-            // Lo que se dibuja después queda encima. Si lo cubre entero es una ventana encima, a propósito.
+            // What is drawn later goes on top. If it covers it entirely it is a window on top, on purpose.
             for b in boxes.iter().filter(|(b, after)| *after > i && !b.contains_rect(*r)).map(|(b, _)| b.intersect(*r)) {
                 if b.width() > 1. && b.height() > 3. {
-                    bad.push(format!("tapado: {text:?} {r:?} por {b:?}"));
+                    bad.push(format!("covered: {text:?} {r:?} by {b:?}"));
                 }
             }
             for (other, o, _) in &texts[..i] {
                 let both = r.intersect(*o);
                 if both.width() > 1. && both.height() > 3. {
-                    bad.push(format!("se pisan: {text:?} y {other:?}"));
+                    bad.push(format!("overlapping: {text:?} and {other:?}"));
                 }
             }
         }
@@ -756,120 +790,147 @@ mod tests {
     }
 
     #[test]
-    fn ningun_texto_se_desborda() {
+    fn no_text_overflows() {
+        // The language is shared by all the tests: this waits its turn.
+        let _home = document::tests::Home::fresh();
+        let mut bad = Vec::new();
+        for (language, _) in i18n::LANGUAGES {
+            i18n::set(language);
+            bad.extend(panel_overflows().into_iter().map(|e| format!("{language}, {e}")));
+        }
+        i18n::set("en");
+        assert!(bad.is_empty(), "{} overflows:\n{}", bad.len(), bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    }
+
+    fn panel_overflows() -> Vec<String> {
         let ctx = egui::Context::default();
         let mut bad = Vec::new();
-        for pagina in [Pagina::Fondos, Pagina::Rendimiento, Pagina::Ajustes] {
-            for caso in 0..6 {
+        for page in [Page::Wallpapers, Page::Performance, Page::Settings] {
+            for case in 0..6 {
                 for width in [640., 700., 780., 900., 1000., 1280., 1920.] {
                     let mut p = Panel::new(&ctx);
-                    (p.pagina, p.config, p.config_rota) = (pagina, Config::default(), None);
-                    p.fondos = [("lago", "Lago de aurora"), ("a", LARGO), ("b", PEGADO)].map(|(a, b)| (a.into(), b.into())).into();
-                    p.monitores = vec![("DP-2".into(), "LC27T55, 1920 × 1080".into()), ("HDMI-A-1".into(), format!("{PEGADO}, 3840 × 2160"))];
-                    p.estado = Estado { encendido: caso != 1, al_iniciar: true, cpu_ns: Some(1), memoria: Some(536_870_912) };
+                    (p.page, p.config, p.broken_config) = (page, Config::default(), None);
+                    p.wallpapers = [("lake", "Aurora lake"), ("a", LONG), ("b", UNBROKEN)].map(|(a, b)| (a.into(), b.into())).into();
+                    p.monitors = vec![("DP-2".into(), "LC27T55, 1920 × 1080".into()), ("HDMI-A-1".into(), format!("{UNBROKEN}, 3840 × 2160"))];
+                    p.state = State { running: case != 1, at_login: true, cpu_ns: Some(1), memory: Some(536_870_912) };
                     p.cpu = Some(100.4);
-                    p.aviso = DelMotor { cpu: Some(100), gpu: (caso != 2).then_some(100), pausa: [None, None, Some("cpu"), Some("gpu"), Some("juego"), None][caso].map(Into::into), pid: 1 };
-                    match caso {
-                        1 => p.fondos.clear(),
-                        2 => (p.error, p.agregando) = (Some(format!("No se pudo agregar el fondo: /home/{PEGADO}/{PEGADO}.gif: {LARGO}")), true),
-                        3 => p.config_rota = Some(format!("/home/{PEGADO}/config.toml:\nTOML parse error at line 1, column 7\n{LARGO}")),
-                        4 => (p.nueva, p.compartiendo) = (Some("/x".into()), true),
-                        5 => p.di(format!("Ahora se ve «{LARGO}»")),
+                    p.notice = Status { cpu: Some(100), gpu: (case != 2).then_some(100), pause: [None, None, Some("cpu"), Some("gpu"), Some("game"), None][case].map(Into::into), pid: 1 };
+                    match case {
+                        1 => p.wallpapers.clear(),
+                        2 => (p.error, p.adding) = (Some(tr!("Could not add the wallpaper: {0}", format!("/home/{UNBROKEN}/{UNBROKEN}.gif: {LONG}"))), true),
+                        3 => p.broken_config = Some(format!("/home/{UNBROKEN}/config.toml:\nTOML parse error at line 1, column 7\n{LONG}")),
+                        4 => (p.fresh, p.sharing) = (Some("/x".into()), true),
+                        5 => p.say(tr!("Now showing “{0}”", LONG)),
                         _ => {}
                     }
                     let input = || egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(width, 2400.))), ..Default::default() };
                     let mut shapes = Vec::new();
-                    // egui acomoda el tamaño de algunas cosas en el segundo cuadro.
+                    // egui settles the size of some things on the second frame.
                     for _ in 0..3 {
-                        let mut out = ctx.run_ui(input(), |ui| p.pintar(ui));
+                        let mut out = ctx.run_ui(input(), |ui| p.paint(ui));
                         out.textures_delta.clear();
                         shapes = out.shapes;
                     }
-                    bad.extend(desbordes(&shapes).into_iter().map(|e| format!("página {}, caso {caso}, ancho {width}: {e}", pagina as u8)));
-                    // La confirmación tapa la página a propósito: se mira aparte.
-                    if caso == 0 && pagina == Pagina::Fondos {
-                        p.por_borrar = Some(("b".into(), PEGADO.into()));
+                    bad.extend(overflows(&shapes).into_iter().map(|e| format!("page {}, case {case}, width {width}: {e}", page as u8)));
+                    // The confirmation covers the page on purpose: it is checked separately.
+                    if case == 0 && page == Page::Wallpapers {
+                        p.to_delete = Some(("b".into(), UNBROKEN.into()));
                         for _ in 0..3 {
                             let mut out = ctx.run_ui(input(), |ui| {
                                 let ctx = ui.ctx().clone();
-                                p.confirmar(&ctx);
+                                p.confirm(&ctx);
                             });
                             out.textures_delta.clear();
                             shapes = out.shapes;
                         }
-                        bad.extend(desbordes(&shapes).into_iter().map(|e| format!("confirmar, ancho {width}: {e}")));
+                        bad.extend(overflows(&shapes).into_iter().map(|e| format!("confirm, width {width}: {e}")));
                     }
                 }
             }
         }
-        assert!(bad.is_empty(), "{} desbordes:\n{}", bad.len(), bad.join("\n"));
+        bad
     }
 
     #[test]
-    fn agregar_un_fondo_no_borra_unos_ajustes_danados() {
-        let _casa = documento::tests::Casa::nueva();
+    fn smoothness_is_translated() {
+        assert!(SMOOTHNESS.iter().all(|s| i18n::missing(s.1).is_empty() && i18n::missing(s.2).is_empty()));
+    }
+
+    #[test]
+    fn adding_a_wallpaper_does_not_erase_broken_settings() {
+        let _home = document::tests::Home::fresh();
         let file = vitral::config::config_file();
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        for (text, saved) in [("fps = 60\nbrillo = \"roto", false), ("fps = 60", true)] {
+        for (text, saved) in [("fps = 60\nbrightness = \"broken", false), ("fps = 60", true)] {
             std::fs::write(&file, text).unwrap();
             let mut p = Panel::new(&egui::Context::default());
-            p.envia.send(Aviso::Agregado(Ok(Some("nuevo".into())))).unwrap();
-            p.atender();
-            p.guardar();
+            p.sender.send(Event::Added(Ok(Some("new".into())))).unwrap();
+            p.receive();
+            p.save();
             let now = std::fs::read_to_string(&file).unwrap();
-            assert_eq!((now != text, now.contains("\"nuevo\"")), (saved, saved), "{now}");
+            assert_eq!((now != text, now.contains("\"new\"")), (saved, saved), "{now}");
         }
     }
 
     #[test]
-    fn el_editor_no_desborda_textos() {
-        let _casa = documento::tests::Casa::nueva();
+    fn editor_texts_never_overflow() {
+        let _home = document::tests::Home::fresh();
+        let mut bad = Vec::new();
+        for (language, _) in i18n::LANGUAGES {
+            i18n::set(language);
+            bad.extend(editor_overflows().into_iter().map(|e| format!("{language}, {e}")));
+        }
+        i18n::set("en");
+        assert!(bad.is_empty(), "{} overflows:\n{}", bad.len(), bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    }
+
+    fn editor_overflows() -> Vec<String> {
         let mut bad = Vec::new();
         let ctx = egui::Context::default();
-        let t = tema::aplicar(&ctx);
-        let mut doc = Documento::nuevo().unwrap();
-        documento::catalogo().iter().for_each(|p| assert!(doc.pieza(&p.dir).is_ok()));
+        let t = theme::apply(&ctx);
+        let mut doc = Document::blank().unwrap();
+        document::catalog().iter().for_each(|p| assert!(doc.piece(&p.dir).is_ok()));
         std::fs::write(doc.dir.join("a.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>").unwrap();
         for layer in [
-            "tipo = 'personaje'\nx = 1\ny = 1\nancho = 50\nzona = [1, 1, 9, 9]\nestado = [{ cuando = 'reposo', archivo = 'a.svg' }, { cuando = 'musica', archivo = 'a.svg' }]",
-            "tipo = 'objeto'\narchivos = ['a.svg', 'a.svg']\narea = [1, 1, 9, 9]",
-            "tipo = 'imagen'\narchivo = 'a.svg'",
-            "tipo = 'boton'\nzona = [1, 1, 9, 9]\nemite = 'x'",
-            "tipo = 'luz'\ncentro = [1, 1]\nradio = [9, 9]\ncolor = [1, 1, 1]",
+            "type = 'character'\nx = 1\ny = 1\nwidth = 50\nzone = [1, 1, 9, 9]\nstate = [{ when = 'rest', file = 'a.svg' }, { when = 'music', file = 'a.svg' }]",
+            "type = 'object'\nfiles = ['a.svg', 'a.svg']\narea = [1, 1, 9, 9]",
+            "type = 'image'\nfile = 'a.svg'",
+            "type = 'button'\nzone = [1, 1, 9, 9]\nemits = 'x'",
+            "type = 'light'\ncenter = [1, 1]\nradius = [9, 9]\ncolor = [1, 1, 1]",
         ] {
-            doc.agregar(toml::from_str(layer).unwrap());
+            doc.add(toml::from_str(layer).unwrap());
         }
-        let count = doc.capas().len();
+        let count = doc.layers().len();
         for i in 0..count {
-            let long = if i % 2 == 0 { LARGO } else { PEGADO };
-            doc.capa_mut(i).unwrap().insert("nombre".into(), long.into());
+            let long = if i % 2 == 0 { LONG } else { UNBROKEN };
+            doc.layer_mut(i).unwrap().insert("name".into(), long.into());
         }
         let mut editor = Editor::new(doc);
-        let mut vista = Vista::default();
+        let mut preview = Preview::default();
         for width in [640., 800., 1059., 1100., 1920.] {
             for i in 0..=count + 1 {
-                // Al final, sin nada elegido, y el catálogo solo: tapa lo demás a propósito.
+                // At the end, with nothing selected, and the catalog alone: it covers the rest on purpose.
                 let catalog = i == count + 1;
-                // El aviso flota sobre el marco de la capa elegida, así que se mira sin ella.
-                editor.probar_estado((i < count).then_some(i), if i == count { PEGADO } else { "" });
+                // The toast floats over the frame of the selected layer, so it is checked without it.
+                editor.test_state((i < count).then_some(i), if i == count { UNBROKEN } else { "" });
                 let input = || egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(width, if catalog { 700. } else { 3600. }))), ..Default::default() };
                 let mut shapes = Vec::new();
                 for _ in 0..3 {
                     let mut out = ctx.run_ui(input(), |ui| {
                         if catalog {
                             let ctx = ui.ctx().clone();
-                            editor.catalogo(&ctx, t);
+                            editor.catalog(&ctx, t);
                         } else {
-                            editor.pintar(ui, t, &mut vista);
+                            editor.paint(ui, t, &mut preview);
                         }
                     });
                     out.textures_delta.clear();
                     shapes = out.shapes;
                 }
-                bad.extend(desbordes(&shapes).into_iter().map(|e| format!("ancho {width}, capa {i}: {e}")));
+                bad.extend(overflows(&shapes).into_iter().map(|e| format!("width {width}, layer {i}: {e}")));
             }
         }
-        editor.probar_estado(None, "");
-        assert!(bad.is_empty(), "{} desbordes:\n{}", bad.len(), bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+        editor.test_state(None, "");
+        bad
     }
 }

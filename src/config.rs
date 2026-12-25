@@ -1,43 +1,57 @@
-//! Ajustes compartidos entre el motor y el panel.
+//! Settings shared by the engine and the panel.
+use crate::{bundled, i18n, legacy::{self, manifest_file, read_manifest}, platform::{Files, Os, Place}};
 use serde::{Deserialize, Serialize};
 use std::{env, fs, io, path::{Path, PathBuf}};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Config {
-    pub fondo: String,
-    pub iconos: bool,
-    /// Cuadros por segundo como máximo.
+    /// Empty for the system's.
+    pub language: String,
+    #[serde(alias = "fondo")]
+    pub wallpaper: String,
+    #[serde(alias = "iconos")]
+    pub icons: bool,
+    /// Frames per second, at most.
     pub fps: u32,
-    /// 1 es normal; menos oscurece el fondo.
-    pub brillo: f32,
-    /// Apagado no se escucha nada: ni siquiera se abre `pw-record`.
-    pub musica: bool,
-    pub clics: bool,
-    /// Con un juego a pantalla completa se detiene en todos los monitores.
-    pub pausar_en_juegos: bool,
-    /// Se detiene cuando el procesador o la gráfica pasan de su límite, en porcentaje.
-    pub pausar_con_carga: bool,
-    pub limite_cpu: u32,
-    pub limite_gpu: u32,
-    pub monitores_apagados: Vec<String>,
+    /// 1 is normal; less darkens the wallpaper.
+    #[serde(alias = "brillo")]
+    pub brightness: f32,
+    /// When off nothing is listened to: `pw-record` is not even started.
+    #[serde(alias = "musica")]
+    pub music: bool,
+    #[serde(alias = "clics")]
+    pub clicks: bool,
+    /// With a fullscreen game it pauses on every monitor.
+    #[serde(alias = "pausar_en_juegos")]
+    pub pause_in_games: bool,
+    /// Pauses when the processor or the graphics card goes over its limit, in percent.
+    #[serde(alias = "pausar_con_carga")]
+    pub pause_on_load: bool,
+    #[serde(alias = "limite_cpu")]
+    pub cpu_limit: u32,
+    #[serde(alias = "limite_gpu")]
+    pub gpu_limit: u32,
+    #[serde(alias = "monitores_apagados")]
+    pub disabled_monitors: Vec<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Config {
-            // Uno que no necesita nada aparte: es lo primero que ve quien instala Vitral.
-            fondo: "lago".into(),
-            iconos: true,
+            language: String::new(),
+            // One that needs nothing extra: it is the first thing anyone installing Vitral sees.
+            wallpaper: "lake".into(),
+            icons: true,
             fps: 30,
-            brillo: 1.,
-            musica: true,
-            clics: true,
-            pausar_en_juegos: true,
-            pausar_con_carga: true,
-            limite_cpu: 85,
-            limite_gpu: 85,
-            monitores_apagados: Vec::new(),
+            brightness: 1.,
+            music: true,
+            clicks: true,
+            pause_in_games: true,
+            pause_on_load: true,
+            cpu_limit: 85,
+            gpu_limit: 85,
+            disabled_monitors: Vec::new(),
         }
     }
 }
@@ -54,64 +68,62 @@ impl Config {
 
     fn parse(text: &str) -> Result<Self, String> {
         let mut c: Config = toml::from_str(text).map_err(|e| e.to_string())?;
+        if let Some(new) = legacy::wallpaper_id(&c.wallpaper) {
+            c.wallpaper = new.into();
+        }
         c.fps = c.fps.clamp(5, 60);
-        c.limite_cpu = c.limite_cpu.clamp(20, 100);
-        c.limite_gpu = c.limite_gpu.clamp(20, 100);
-        c.brillo = if c.brillo.is_finite() { c.brillo.clamp(0.2, 1.) } else { 1. };
+        c.cpu_limit = c.cpu_limit.clamp(20, 100);
+        c.gpu_limit = c.gpu_limit.clamp(20, 100);
+        c.brightness = if c.brightness.is_finite() { c.brightness.clamp(0.2, 1.) } else { 1. };
         Ok(c)
     }
 
-    /// Escribe aparte y renombra: el motor nunca lee un archivo a medias.
+    /// Writes to the side and renames: the engine never reads a half-written file.
     pub fn save(&self) -> Result<(), String> {
-        escribir(&config_file(), &toml::to_string(self).map_err(|e| e.to_string())?)
+        write_file(&config_file(), &toml::to_string(self).map_err(|e| e.to_string())?)
     }
 }
 
-/// Escribe al lado y luego cambia el nombre: si algo falla, lo que había queda entero.
-pub fn escribir(file: &Path, text: &str) -> Result<(), String> {
-    let temp = file.with_file_name(format!(".{}.nuevo", file.file_name().unwrap_or_default().to_string_lossy()));
+/// Writes next to it and then renames: if something fails, what was there stays intact.
+pub fn write_file(file: &Path, text: &str) -> Result<(), String> {
+    let temp = file.with_file_name(format!(".{}.new", file.file_name().unwrap_or_default().to_string_lossy()));
     fs::create_dir_all(file.parent().unwrap_or(Path::new("/")))
         .and_then(|_| fs::write(&temp, text))
         .and_then(|_| fs::rename(&temp, file))
         .map_err(|e| format!("{}: {e}", file.display()))
 }
 
-fn xdg(var: &str, default: &str) -> PathBuf {
-    #[cfg(unix)]
-    let home = || PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(default);
-    // Lo que se puede volver a hacer va en la parte que Windows no lleva a otros equipos.
-    #[cfg(windows)]
-    let home = || PathBuf::from(env::var_os(if default == ".cache" { "LOCALAPPDATA" } else { "APPDATA" }).unwrap_or_default());
-    env::var_os(var).filter(|v| !v.is_empty()).map_or_else(home, PathBuf::from).join("vitral")
+/// The variable wins on every system: tests and portable copies use it.
+fn folder(var: &str, place: Place) -> PathBuf {
+    env::var_os(var).filter(|v| !v.is_empty()).map_or_else(|| Os::home(place), PathBuf::from).join("vitral")
 }
 
 pub fn config_file() -> PathBuf {
-    xdg("XDG_CONFIG_HOME", ".config").join("config.toml")
+    folder("XDG_CONFIG_HOME", Place::Config).join("config.toml")
 }
 
-/// Lo que el motor cuenta al panel. Vive en memoria y se borra al cerrar la sesión.
+/// What the engine tells the panel. It lives in memory and is gone when the session ends.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
-pub struct Aviso {
+pub struct Status {
     pub cpu: Option<u32>,
     pub gpu: Option<u32>,
-    /// Por qué está detenido: `juego`, `cpu`, `gpu`, o nada.
-    pub pausa: Option<String>,
-    /// Quién lo escribió: en Windows, el panel mide con esto cuánto gasta el motor.
+    /// Why it is paused: `game`, `cpu`, `gpu`, or nothing.
+    pub pause: Option<String>,
+    /// Who wrote it: on Windows the panel uses this to measure what the engine consumes.
     pub pid: u32,
 }
 
-impl Aviso {
+impl Status {
     fn file() -> Option<PathBuf> {
-        let dir = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).or_else(|| cfg!(windows).then(env::temp_dir))?;
-        Some(dir.join("vitral.estado"))
+        Some(Os::runtime()?.join("vitral.status"))
     }
 
     pub fn load() -> Self {
         Self::file().and_then(|f| fs::read_to_string(f).ok()).and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
     }
 
-    /// Si falla, el panel solo se queda sin el detalle.
+    /// If it fails, the panel just lacks the detail.
     pub fn save(&self) {
         if let (Some(f), Ok(text)) = (Self::file(), toml::to_string(self)) {
             let _ = fs::write(f, text);
@@ -120,41 +132,40 @@ impl Aviso {
 }
 
 pub fn cache() -> PathBuf {
-    xdg("XDG_CACHE_HOME", ".cache")
+    folder("XDG_CACHE_HOME", Place::Cache)
 }
 
-pub fn fondos() -> PathBuf {
-    xdg("XDG_DATA_HOME", ".local/share").join("fondos")
+pub fn wallpapers() -> PathBuf {
+    folder("XDG_DATA_HOME", Place::Data).join("wallpapers")
 }
 
-/// Trozos listos para agregar desde el editor. Cada uno es un fondo como cualquier otro.
-pub fn piezas() -> PathBuf {
-    xdg("XDG_DATA_HOME", ".local/share").join("piezas")
+/// Ready-made parts to add from the editor. Each one is a wallpaper like any other.
+pub fn pieces() -> PathBuf {
+    folder("XDG_DATA_HOME", Place::Data).join("pieces")
 }
 
-pub fn es_ruta(name: &str) -> bool {
+pub fn is_path(name: &str) -> bool {
     name.contains(std::path::is_separator)
 }
 
-/// Un nombre instalado, o la ruta de una carpeta.
-pub fn fondo_dir(name: &str) -> Result<PathBuf, String> {
-    let dir = if es_ruta(name) { PathBuf::from(name) } else { fondos().join(name) };
-    if dir.join("fondo.toml").exists() { Ok(dir) } else { Err(format!("no encuentro el fondo «{name}» ({})", dir.display())) }
+/// An installed name, or the path of a folder.
+pub fn wallpaper_dir(name: &str) -> Result<PathBuf, String> {
+    let dir = if is_path(name) { PathBuf::from(name) } else { wallpapers().join(name) };
+    if manifest_file(&dir).exists() { Ok(dir) } else { Err(tr!("wallpaper “{0}” not found ({1})", name, dir.display())) }
 }
 
-/// Fondos instalados: carpeta y nombre visible, en orden.
-pub fn lista() -> Vec<(String, String)> {
-    #[derive(Deserialize)]
-    struct Head {
-        nombre: String,
-    }
+/// Installed wallpapers: folder and visible name, in order.
+pub fn list() -> Vec<(String, String)> {
     let entry = |e: fs::DirEntry| {
         let id = e.file_name().into_string().ok().filter(|n| !n.starts_with('.'))?;
-        let text = fs::read_to_string(e.path().join("fondo.toml")).ok()?;
-        let name = toml::from_str::<Head>(&text).map_or(id.clone(), |h| h.nombre);
+        if !manifest_file(&e.path()).exists() {
+            return None;
+        }
+        let name = read_manifest(&e.path()).ok().and_then(|t| t.get("name")?.as_str().map(String::from)).unwrap_or(id.clone());
+        let name = if bundled::marked(&e.path()) { i18n::tr(&name).into() } else { name };
         Some((id, name))
     };
-    let mut all: Vec<_> = fs::read_dir(fondos()).into_iter().flatten().flatten().filter_map(entry).collect();
+    let mut all: Vec<_> = fs::read_dir(wallpapers()).into_iter().flatten().flatten().filter_map(entry).collect();
     all.sort_by_key(|(_, name)| name.to_lowercase());
     all
 }
@@ -164,13 +175,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn acepta_archivos_viejos_y_corrige_valores_absurdos() {
+    fn accepts_old_files_and_fixes_absurd_values() {
         let c = Config::parse("fondo = \"x\"\niconos = false").unwrap();
-        assert_eq!((c.fondo.as_str(), c.iconos, c.fps, c.musica), ("x", false, 30, true));
-        let c = Config::parse("fps = 9000\nbrillo = nan").unwrap();
-        assert_eq!((c.fps, c.brillo), (60, 1.));
-        assert!(Config::parse("fps = \"mucho\"").is_err());
-        let c = Config { brillo: 0.5, monitores_apagados: vec!["DP-3".into()], ..Default::default() };
+        assert_eq!((c.wallpaper.as_str(), c.icons, c.fps, c.music), ("x", false, 30, true));
+        let c = Config::parse("brillo = 0.5\nmusica = false\nclics = false\npausar_en_juegos = false\npausar_con_carga = false\nlimite_cpu = 40\nlimite_gpu = 50\nmonitores_apagados = [\"DP-3\"]").unwrap();
+        assert_eq!((c.brightness, c.music, c.clicks, c.pause_in_games, c.pause_on_load, c.cpu_limit, c.gpu_limit, c.disabled_monitors.len()), (0.5, false, false, false, false, 40, 50, 1));
+        let c = Config::parse("fps = 9000\nbrightness = nan").unwrap();
+        assert_eq!((c.fps, c.brightness), (60, 1.));
+        assert!(Config::parse("fps = \"a lot\"").is_err());
+        let c = Config { brightness: 0.5, disabled_monitors: vec!["DP-3".into()], ..Default::default() };
         assert_eq!(Config::parse(&toml::to_string(&c).unwrap()).unwrap(), c);
     }
 }

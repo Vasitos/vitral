@@ -1,0 +1,8 @@
+name = "Aurora"
+group = "backgrounds"
+description = "Curtains of light that grow with the music"
+
+[[layer]]
+name = "Aurora"
+type = "effect"
+file = "aurora.glsl"

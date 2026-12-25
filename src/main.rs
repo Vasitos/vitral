@@ -1,33 +1,33 @@
 use std::{env, path::Path, process::ExitCode};
 use vitral::{
-    agregar,
+    install,
     audio::Snapshot,
-    compartir,
-    config::{Config, es_ruta, fondo_dir, lista},
-    importar::{self, Cut},
-    incluidos, scene, ventana,
+    share,
+    config::{Config, is_path, wallpaper_dir, list},
+    import::{self, Cut},
+    bundled, i18n, legacy, platform::{Os, Screen}, scene, tr,
 };
 
-const AYUDA: &str = "\
-vitral: fondos animados e interactivos
+const HELP: &str = "\
+vitral: animated and interactive wallpapers
 
-  vitral                                 muestra el fondo elegido
-  vitral lista                           fondos instalados
-  vitral usar <fondo>                    cambia de fondo (también el que está en pantalla)
-  vitral agregar <archivo>               instala un .vitral, o crea un fondo con una imagen o un GIF
-  vitral compartir <fondo> <archivo>     guarda el fondo en un solo archivo .vitral
-  vitral importar <gif|carpeta de svg> <tpz> [--quitar-fondo | --quitar-huecos]
-                                        prepara una animación; quita el fondo blanco
-                                        de afuera, o también los huecos encerrados
-  vitral foto <fondo> <png> [reposo|musica|energia|clic|x,y[,cada]] [segundos]
-                                        prueba un fondo sin ponerlo; si <png> es una carpeta,
-                                        guarda ahí todos los cuadros, 15 por segundo
-  vitral incluidos <de> <a>              copia fondos que trae Vitral, sin tocar los tuyos
+  vitral                                 shows the chosen wallpaper
+  vitral list                            installed wallpapers
+  vitral use <wallpaper>                 changes the wallpaper (also the one on screen)
+  vitral add <file>                      installs a .vitral, or makes a wallpaper from an image or a GIF
+  vitral share <wallpaper> <file>        saves the wallpaper in a single .vitral file
+  vitral import <gif|folder of svg> <tpz> [--remove-background | --remove-holes]
+                                         prepares an animation; removes the white background
+                                         around it, or the enclosed holes too
+  vitral snapshot <wallpaper> <png> [rest|music|energy|click|x,y[,every]] [seconds]
+                                         tries a wallpaper without applying it; if <png> is a folder,
+                                         saves every frame there, 15 per second
+  vitral bundled <from> <to>             copies the wallpapers that come with Vitral, without touching yours
 
-<fondo> es un nombre instalado o la ruta de una carpeta con fondo.toml.";
+<wallpaper> is an installed name or the path of a folder with a wallpaper.toml.";
 
-fn foto(fondo: &str, out: &Path, mode: &str, secs: f32) -> Result<(), String> {
-    // «x,y» hace clic en ese punto del fondo; «x,y,s» lo repite cada s segundos.
+fn snapshot(wallpaper: &str, out: &Path, mode: &str, secs: f32) -> Result<(), String> {
+    // "x,y" clicks that point of the wallpaper; "x,y,s" repeats it every s seconds.
     let numbers: Vec<f32> = mode.split(',').filter_map(|v| v.parse().ok()).collect();
     let at = match numbers[..] {
         [x, y] => Some(([x, y], f32::INFINITY)),
@@ -36,68 +36,72 @@ fn foto(fondo: &str, out: &Path, mode: &str, secs: f32) -> Result<(), String> {
     };
     let (music, energetic) = match mode {
         _ if at.is_some() => (false, false),
-        "reposo" | "clic" => (false, false),
-        "musica" => (true, false),
-        "energia" => (true, true),
-        _ => return Err(format!("no conozco el modo «{mode}»")),
+        "rest" | "click" => (false, false),
+        "music" => (true, false),
+        "energy" => (true, true),
+        _ => return Err(tr!("unknown mode “{0}”", mode)),
     };
-    let scene = scene::Scene::load(&fondo_dir(fondo)?)?;
+    let scene = scene::Scene::load(&wallpaper_dir(wallpaper)?)?;
     let click = match at {
         Some(p) => Some(p),
-        None => scene.hits().next().filter(|_| mode == "clic").map(|[x, y, w, h]| ([x + w / 2., y + h / 2.], f32::INFINITY)),
+        None => scene.hits().next().filter(|_| mode == "click").map(|[x, y, w, h]| ([x + w / 2., y + h / 2.], f32::INFINITY)),
     };
     let audio = |beats| Snapshot::fake(music, energetic, beats);
     let all = out.is_dir();
     let mut n = 0;
     let save = |w: i32, h: i32, px| {
         n += 1;
-        let size = resvg::tiny_skia::IntSize::from_wh(w as u32, h as u32).ok_or("tamaño inválido")?;
-        let pix = resvg::tiny_skia::Pixmap::from_vec(px, size).ok_or("imagen inválida")?;
+        let size = resvg::tiny_skia::IntSize::from_wh(w as u32, h as u32).ok_or(tr!("invalid size"))?;
+        let pix = resvg::tiny_skia::Pixmap::from_vec(px, size).ok_or(tr!("invalid image"))?;
         pix.save_png(if all { out.join(format!("{n:04}.png")) } else { out.into() }).map_err(|e| e.to_string())
     };
-    ventana::oculto(|gfx| gfx.foto(scene, audio, secs, click, all, save)).map_err(|e| e.to_string())
+    Os::offscreen(|gfx| gfx.snapshot(scene, audio, secs, click, all, save)).map_err(|e| e.to_string())
 }
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
+    legacy::migrate();
+    i18n::set(&Config::load().unwrap_or_default().language);
+    // Someone may use the terminal before opening the panel.
+    bundled::refresh()?;
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => ventana::run(Config::load()?).map_err(|e| e.to_string()),
-        ["lista"] => {
-            lista().iter().for_each(|(id, _)| println!("{id}"));
+        [] => Os::run(Config::load()?).map_err(|e| e.to_string()),
+        ["list"] => {
+            list().iter().for_each(|(id, _)| println!("{id}"));
             Ok(())
         }
-        ["agregar", file] => agregar::run(file.as_ref()).map(|id| println!("{id}")),
-        ["compartir", fondo, out] => {
-            let out = Path::new(out).with_extension(compartir::EXTENSION);
+        ["add", file] => install::run(file.as_ref()).map(|id| println!("{id}")),
+        ["share", wallpaper, out] => {
+            let out = Path::new(out).with_extension(share::EXTENSION);
             if out.exists() {
-                return Err(format!("{} ya existe", out.display()));
+                return Err(tr!("{0} already exists", out.display()));
             }
-            compartir::guardar(&fondo_dir(fondo)?, &out).map(|_| println!("{}", out.display()))
+            share::save(&wallpaper_dir(wallpaper)?, &out).map(|_| println!("{}", out.display()))
         }
-        ["usar", name] => {
-            let dir = fondo_dir(name)?;
+        ["use", name] => {
+            let dir = wallpaper_dir(name)?;
             scene::Scene::load(&dir)?;
-            // Una ruta relativa dejaría de servir al arrancar desde otra carpeta.
-            let fondo = if es_ruta(name) { dir.canonicalize().map_err(|e| e.to_string())?.display().to_string() } else { name.into() };
-            Config { fondo, ..Config::load()? }.save()
+            // A relative path would stop working when started from another folder.
+            let wallpaper = if is_path(name) { dir.canonicalize().map_err(|e| e.to_string())?.display().to_string() } else { name.into() };
+            Config { wallpaper, ..Config::load()? }.save()
         }
-        ["incluidos", from, to] => {
-            incluidos::copiar(from.as_ref(), to.as_ref())?.iter().for_each(|m| eprintln!("{m}"));
+        ["bundled", from, to] => {
+            bundled::copy(from.as_ref(), to.as_ref())?.iter().for_each(|m| eprintln!("{m}"));
             Ok(())
         }
-        ["importar", gif, out, ref cut @ ..] => {
+        ["import", gif, out, ref cut @ ..] => {
             let cut = match cut {
                 [] => Cut::Nothing,
-                ["--quitar-fondo"] => Cut::Outside,
-                ["--quitar-huecos"] => Cut::Holes,
-                _ => return Err(AYUDA.into()),
+                ["--remove-background"] => Cut::Outside,
+                ["--remove-holes"] => Cut::Holes,
+                _ => return Err(HELP.into()),
             };
-            importar::run(gif.as_ref(), out.as_ref(), cut).map(|s| println!("{s}"))
+            import::run(gif.as_ref(), out.as_ref(), cut).map(|s| println!("{s}"))
         }
-        ["foto", fondo, out] => foto(fondo, out.as_ref(), "reposo", 1.),
-        ["foto", fondo, out, mode] => foto(fondo, out.as_ref(), mode, 1.),
-        ["foto", fondo, out, mode, secs] => foto(fondo, out.as_ref(), mode, secs.parse().map_err(|_| "los segundos deben ser un número")?),
-        _ => Err(AYUDA.into()),
+        ["snapshot", wallpaper, out] => snapshot(wallpaper, out.as_ref(), "rest", 1.),
+        ["snapshot", wallpaper, out, mode] => snapshot(wallpaper, out.as_ref(), mode, 1.),
+        ["snapshot", wallpaper, out, mode, secs] => snapshot(wallpaper, out.as_ref(), mode, secs.parse().map_err(|_| tr!("the seconds must be a number"))?),
+        _ => Err(HELP.into()),
     }
 }
 

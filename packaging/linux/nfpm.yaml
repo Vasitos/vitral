@@ -1,0 +1,61 @@
+# The .deb, .rpm and Arch packages, from one description. Needs VERSION and what `cargo build --release` and
+# `wallpapers/comet/draw.py` leave behind.  nfpm package -f packaging/linux/nfpm.yaml -p deb|rpm|archlinux -t <file>
+name: vitral
+arch: amd64
+version: ${VERSION}
+release: "1"
+section: utils
+maintainer: Vasitos <vasitos@users.noreply.github.com>
+description: |
+  Animated wallpapers that follow the music
+  Animated and interactive wallpapers for Wayland, with a panel to choose,
+  create and share them. Light on the computer: it pauses while you play.
+homepage: https://github.com/Vasitos/vitral
+license: GPL-3.0-only
+
+contents:
+  # With “vitral” in the name of the program, the Plasma search shows the wallpaper as one more window of the app.
+  - { src: target/release/vitral, dst: /usr/lib/vitral/engine, file_info: { mode: 0755 } }
+  - { src: /usr/lib/vitral/engine, dst: /usr/bin/vitral, type: symlink }
+  - { src: target/release/vitral-panel, dst: /usr/bin/vitral-panel, file_info: { mode: 0755 } }
+  # Declared so that removing the package also removes them.
+  - { dst: /usr/lib/vitral, type: dir }
+  - { dst: /usr/share/vitral, type: dir }
+  - { dst: /usr/share/vitral/bundled, type: dir }
+  - { dst: /usr/share/licenses/vitral, type: dir }
+  - { src: wallpapers, dst: /usr/share/vitral/bundled/wallpapers, type: tree }
+  - { src: pieces, dst: /usr/share/vitral/bundled/pieces, type: tree }
+  - { src: vitral.service, dst: /usr/lib/systemd/user/vitral.service }
+  - { src: panel/vitral.desktop, dst: /usr/share/applications/vitral.desktop }
+  - { src: panel/vitral.xml, dst: /usr/share/mime/packages/vitral.xml }
+  - { src: panel/vitral.svg, dst: /usr/share/icons/hicolor/scalable/apps/vitral.svg }
+  - { src: LICENSE, dst: /usr/share/licenses/vitral/LICENSE }
+
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libegl1
+      - libwayland-client0
+      - libwayland-egl1
+      - libxkbcommon0
+      - pipewire-bin
+      - fontconfig
+      - libglib2.0-bin
+      - xdg-utils
+    recommends: [playerctl, kdialog | zenity]
+  rpm:
+    # What the program opens, not the name of a package: that way they serve Fedora and openSUSE.
+    depends:
+      - libEGL.so.1()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libwayland-egl.so.1()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - /usr/bin/pw-record
+      - /usr/bin/fc-match
+      - /usr/bin/gio
+      - /usr/bin/xdg-open
+    recommends: [playerctl]
+  archlinux:
+    depends: [gcc-libs, libglvnd, wayland, libxkbcommon, pipewire-audio, fontconfig, glib2, xdg-utils]
+    recommends: [playerctl, kdialog, zenity]

@@ -1,0 +1,14 @@
+name = "Black hole"
+size = [1920, 1080]
+
+[[layer]]
+name = "Black hole"
+type = "effect"
+file = "hole.glsl"
+event = "swallow"
+
+[[layer]]
+name = "Click the center: flash"
+type = "button"
+zone = [740, 320, 440, 440]
+emits = "swallow"

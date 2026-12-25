@@ -1,0 +1,8 @@
+name = "Stars"
+group = "backgrounds"
+description = "A sky that twinkles with the treble"
+
+[[layer]]
+name = "Stars"
+type = "effect"
+file = "stars.glsl"

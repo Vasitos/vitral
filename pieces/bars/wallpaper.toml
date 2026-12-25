@@ -1,0 +1,9 @@
+name = "Music bars"
+group = "music"
+description = "What is playing, from low to high"
+
+[[layer]]
+name = "Music bars"
+type = "effect"
+file = "bars.glsl"
+area = [160, 760, 1600, 260]

@@ -1,0 +1,24 @@
+name = "Clock and date"
+group = "text"
+description = "The time in large, with the day below"
+
+[[layer]]
+name = "Time"
+type = "text"
+text = "%H:%M"
+clock = true
+x = 960
+y = 330
+height = 210
+align = "center"
+
+[[layer]]
+name = "Date"
+type = "text"
+text = "%A, %B %-d"
+clock = true
+x = 960
+y = 620
+height = 46
+weight = 500
+align = "center"

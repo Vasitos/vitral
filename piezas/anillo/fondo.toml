@@ -1,9 +1,0 @@
-nombre = "Anillo de música"
-grupo = "musica"
-descripcion = "Un círculo que late con la canción"
-
-[[capa]]
-nombre = "Anillo de música"
-tipo = "efecto"
-archivo = "anillo.glsl"
-area = [610, 190, 700, 700]
