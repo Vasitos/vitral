@@ -1,0 +1,16 @@
+nombre = "Onda al hacer clic"
+grupo = "interactivo"
+descripcion = "Un punto que suelta anillos"
+
+[[capa]]
+nombre = "Onda"
+tipo = "efecto"
+archivo = "onda.glsl"
+area = [660, 240, 600, 600]
+evento = "onda"
+
+[[capa]]
+nombre = "Dónde se hace clic"
+tipo = "boton"
+zona = [900, 480, 120, 120]
+emite = "onda"

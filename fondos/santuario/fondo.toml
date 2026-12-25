@@ -1,0 +1,54 @@
+nombre = "Santuario de los pétalos"
+tamano = [1920, 1080]
+
+[[capa]]
+nombre = "Santuario"
+tipo = "efecto"
+archivo = "santuario.glsl"
+evento = "campana"
+
+[[capa]]
+nombre = "Rama de cerezo"
+tipo = "imagen"
+archivo = "rama.svg"
+area = [1290, -289, 640, 727]
+
+[[capa]]
+nombre = "Pétalos"
+tipo = "particulas"
+archivos = ["petalo1.svg", "petalo2.svg"]
+origen = [1400, -30]
+dispersion = [2000, 60]
+por_segundo = 4
+siempre = true
+por_golpe = 2
+vida = 13
+velocidad = 90
+angulo = 240
+abanico = 26
+vaiven = 55
+tamano = [14, 30]
+colores = [[1.0, 0.72, 0.82], [1.0, 0.85, 0.9], [0.98, 0.6, 0.74]]
+
+[[capa]]
+nombre = "Pétalos del clic"
+tipo = "particulas"
+archivos = ["petalo1.svg", "petalo2.svg"]
+origen = [960, 330]
+dispersion = [700, 60]
+evento = "campana"
+por_evento = 45
+vida = 6
+velocidad = 190
+angulo = 90
+abanico = 200
+gravedad = 90
+vaiven = 40
+tamano = [14, 34]
+colores = [[1.0, 0.72, 0.82], [1.0, 0.85, 0.9], [0.98, 0.6, 0.74]]
+
+[[capa]]
+nombre = "Clic en el torii: pétalos y luz"
+tipo = "boton"
+zona = [580, 260, 760, 520]
+emite = "campana"

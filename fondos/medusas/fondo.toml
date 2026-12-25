@@ -1,0 +1,46 @@
+nombre = "Medusas"
+tamano = [1920, 1080]
+
+[[capa]]
+nombre = "Mar"
+tipo = "efecto"
+archivo = "medusas.glsl"
+evento = "toque"
+
+[[capa]]
+nombre = "Burbujas"
+tipo = "particulas"
+archivos = ["burbuja.svg"]
+origen = [960, 1100]
+dispersion = [1800, 40]
+por_segundo = 1.5
+siempre = true
+vida = 11
+velocidad = 105
+angulo = 90
+abanico = 16
+vaiven = 26
+tamano = [8, 26]
+colores = [[0.7, 0.95, 1.0]]
+
+[[capa]]
+nombre = "Burbujas del clic"
+tipo = "particulas"
+archivos = ["burbuja.svg"]
+origen = [960, 720]
+dispersion = [760, 220]
+evento = "toque"
+por_evento = 26
+vida = 6
+velocidad = 190
+angulo = 90
+abanico = 60
+vaiven = 30
+tamano = [10, 44]
+colores = [[0.7, 0.95, 1.0], [1.0, 0.75, 0.95]]
+
+[[capa]]
+nombre = "Clic en el agua: se encienden"
+tipo = "boton"
+zona = [560, 260, 800, 560]
+emite = "toque"

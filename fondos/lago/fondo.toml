@@ -1,0 +1,34 @@
+nombre = "Lago de aurora"
+tamano = [1920, 1080]
+
+[[capa]]
+nombre = "Lago"
+tipo = "efecto"
+archivo = "lago.glsl"
+
+[[capa]]
+nombre = "Estrellas fugaces"
+tipo = "efecto"
+archivo = "fugaz.glsl"
+evento = "deseo"
+sumar = true
+
+[[capa]]
+nombre = "Ondas del agua"
+tipo = "efecto"
+archivo = "onda.glsl"
+area = [560, 760, 800, 240]
+evento = "agua"
+sumar = true
+
+[[capa]]
+nombre = "Clic en el cielo: estrellas fugaces"
+tipo = "boton"
+zona = [560, 60, 800, 300]
+emite = "deseo"
+
+[[capa]]
+nombre = "Clic en el agua: ondas"
+tipo = "boton"
+zona = [760, 780, 400, 180]
+emite = "agua"

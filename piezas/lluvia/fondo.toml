@@ -1,0 +1,8 @@
+nombre = "Lluvia"
+grupo = "clima"
+descripcion = "Cae más fuerte cuando sube la música"
+
+[[capa]]
+nombre = "Lluvia"
+tipo = "efecto"
+archivo = "lluvia.glsl"

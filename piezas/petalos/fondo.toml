@@ -1,0 +1,19 @@
+nombre = "Pétalos"
+grupo = "clima"
+descripcion = "Caen meciéndose de un lado a otro"
+
+[[capa]]
+nombre = "Pétalos"
+tipo = "particulas"
+archivos = ["petalo1.svg", "petalo2.svg"]
+origen = [1100, -40]
+dispersion = [2300, 40]
+por_segundo = 5
+siempre = true
+vida = 12
+velocidad = 95
+angulo = 262
+abanico = 24
+vaiven = 60
+tamano = [20, 38]
+colores = [[1.0, 0.72, 0.82], [1.0, 0.85, 0.9], [0.98, 0.6, 0.74]]

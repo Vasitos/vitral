@@ -1,0 +1,8 @@
+nombre = "Nieve"
+grupo = "clima"
+descripcion = "Copos a distintas distancias"
+
+[[capa]]
+nombre = "Nieve"
+tipo = "efecto"
+archivo = "nieve.glsl"

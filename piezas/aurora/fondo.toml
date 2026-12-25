@@ -1,0 +1,8 @@
+nombre = "Aurora"
+grupo = "fondos"
+descripcion = "Cortinas de luz que crecen con la música"
+
+[[capa]]
+nombre = "Aurora"
+tipo = "efecto"
+archivo = "aurora.glsl"

@@ -1,0 +1,8 @@
+nombre = "Atardecer retro"
+grupo = "fondos"
+descripcion = "Sol, montañas y una cuadrícula que avanza"
+
+[[capa]]
+nombre = "Atardecer retro"
+tipo = "efecto"
+archivo = "retro.glsl"

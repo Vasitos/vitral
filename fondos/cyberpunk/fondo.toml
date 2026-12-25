@@ -1,0 +1,35 @@
+nombre = "Noche cyberpunk"
+tamano = [1920, 1080]
+
+[[capa]]
+nombre = "Atardecer retro"
+tipo = "efecto"
+archivo = "retro.glsl"
+
+[[capa]]
+nombre = "Barras de música"
+tipo = "efecto"
+archivo = "barras.glsl"
+area = [160, 760, 1600, 260]
+
+[[capa]]
+nombre = "Hora"
+tipo = "texto"
+texto = "%H:%M"
+reloj = true
+x = 960
+y = 330
+alto = 210
+alinear = "centro"
+
+[[capa]]
+nombre = "Fecha"
+tipo = "texto"
+texto = "%A, %-d de %B"
+reloj = true
+x = 960
+y = 620
+alto = 46
+grosor = 500
+alinear = "centro"
+

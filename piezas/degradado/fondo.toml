@@ -1,0 +1,8 @@
+nombre = "Degradado vivo"
+grupo = "fondos"
+descripcion = "Tres colores que se mezclan despacio"
+
+[[capa]]
+nombre = "Degradado vivo"
+tipo = "efecto"
+archivo = "degradado.glsl"

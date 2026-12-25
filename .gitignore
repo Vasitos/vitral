@@ -1,0 +1,6 @@
+/target
+# Fondos tuyos que no se pueden publicar, por ejemplo con arte de un juego.
+/propios/
+# Lo dibuja dibujar.py al instalar.
+/fondos/cometa/*.svg
+/fondos/cometa/*.tpz

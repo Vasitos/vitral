@@ -1,0 +1,133 @@
+# Prueba y compila cada cambio. En main, si la versión de Cargo.toml es nueva, crea su tag y su release.
+name: Vitral
+
+on:
+  push:
+    branches: [main, "prueba/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Una publicación nunca se corta a la mitad.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  pruebas:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libegl-dev libxkbcommon-dev fonts-dejavu-core
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test --locked --workspace
+
+  linux:
+    # La más vieja que hay: lo que se compila aquí sirve en cualquier distribución más nueva.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libegl-dev libxkbcommon-dev
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked --workspace
+      - name: Empaquetar
+        run: |
+          python3 fondos/cometa/dibujar.py "$PWD/target/release/vitral"
+          mkdir -p Vitral/programas Vitral/panel
+          cp target/release/vitral target/release/vitral-panel Vitral/programas/
+          cp panel/vitral.svg panel/vitral.xml panel/vitral.desktop Vitral/panel/
+          cp -r fondos piezas instalar.sh vitral.service Vitral/
+          tar -czf vitral-linux-x86_64.tar.gz Vitral
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vitral-linux
+          path: vitral-linux-x86_64.tar.gz
+
+  windows:
+    runs-on: windows-2025
+    env:
+      # Que no haga falta instalar nada de Visual C++.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked --workspace
+      - name: Empaquetar
+        shell: bash
+        run: |
+          python fondos/cometa/dibujar.py "$PWD/target/release/vitral.exe"
+          mkdir Vitral
+          cp target/release/vitral.exe target/release/vitral-panel.exe Vitral/
+          cp -r fondos piezas Vitral/
+          7z a vitral-windows-x86_64.zip Vitral
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vitral-windows
+          path: vitral-windows-x86_64.zip
+
+  # Abre lo mismo que se va a publicar en un escritorio de Windows de verdad.
+  probar-windows:
+    needs: windows
+    strategy:
+      fail-fast: false
+      matrix:
+        # Los iconos del escritorio están armados distinto en cada una.
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vitral-windows
+      - run: .github/probar-windows.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: capturas-${{ matrix.os }}
+          path: capturas
+
+  publicar:
+    needs: [pruebas, linux, windows, probar-windows]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: vitral-*
+          merge-multiple: true
+      - name: Crear el tag y la release si la versión es nueva
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag ya está publicada: sube la versión en Cargo.toml para publicar otra."
+            exit
+          fi
+          sha256sum vitral-*.tar.gz vitral-*.zip > SHA256SUMS
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Vitral $tag" --generate-notes \
+            --notes-file .github/como-instalar.md vitral-*.tar.gz vitral-*.zip SHA256SUMS

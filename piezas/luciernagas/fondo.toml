@@ -1,0 +1,19 @@
+nombre = "Luciérnagas"
+grupo = "clima"
+descripcion = "Lucecitas que flotan sin rumbo"
+
+[[capa]]
+nombre = "Luciérnagas"
+tipo = "particulas"
+archivos = ["lucecita.svg"]
+origen = [960, 700]
+dispersion = [1900, 620]
+por_segundo = 9
+siempre = true
+vida = 6
+velocidad = 26
+angulo = 90
+abanico = 300
+vaiven = 34
+tamano = [16, 40]
+colores = [[1.0, 0.92, 0.45], [0.75, 1.0, 0.5]]

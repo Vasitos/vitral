@@ -1,0 +1,18 @@
+[package]
+name = "vitral-panel"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "wayland", "accesskit", "default_fonts"] }
+egui-phosphor = "0.15.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
+vitral = { path = ".." }
+toml = "1.2.3"
+
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.18.0", default-features = false }
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_ProcessStatus", "Win32_System_Registry",
+    "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging",
+] }

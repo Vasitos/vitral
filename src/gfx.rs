@@ -1,0 +1,346 @@
+//! Dibuja los `Quad` de la escena con OpenGL ES 3. Todo va con alfa premultiplicado.
+use crate::{
+    asset::Asset,
+    audio::Snapshot,
+    efecto::{self, Effect},
+    scene::{Paint, Quad, Scene},
+};
+use glow::HasContext;
+use std::{collections::HashMap, sync::Arc};
+
+const BC3: u32 = 0x83F3; // COMPRESSED_RGBA_S3TC_DXT5_EXT
+
+const VERT: &str = r#"uniform vec4 u_view; // escala xy, desplazamiento xy
+uniform vec4 u_rect; // centro xy, mitad xy
+uniform float u_rot;
+uniform float u_mirror;
+out vec2 uv;
+void main() {
+    vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    uv = vec2(mix(c.x, 1.0 - c.x, u_mirror), c.y);
+    vec2 p = (c * 2.0 - 1.0) * u_rect.zw;
+    float s = sin(u_rot), k = cos(u_rot);
+    p = vec2(p.x * k - p.y * s, p.x * s + p.y * k) + u_rect.xy;
+    gl_Position = vec4(p * u_view.xy + u_view.zw, 0.0, 1.0);
+}"#;
+
+const FRAG: &str = r#"precision highp float;
+precision highp sampler2DArray;
+uniform sampler2DArray u_tex;
+uniform float u_layer; // negativo: luz sin textura
+uniform vec4 u_color;
+uniform float u_add;
+in vec2 uv;
+out vec4 color;
+void main() {
+    if (u_layer < 0.0) {
+        float d = clamp(1.0 - length(uv * 2.0 - 1.0), 0.0, 1.0);
+        color = vec4(d * d);
+    } else {
+        color = texture(u_tex, vec3(uv, u_layer));
+    }
+    color *= vec4(u_color.rgb * u_color.a, u_color.a);
+    color.a *= 1.0 - u_add; // sin alfa, la mezcla premultiplicada suma
+}"#;
+
+/// Del fondo a la pantalla: escala y desplazamiento en píxeles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub scale: f32,
+    pub x: f32,
+    pub y: f32,
+}
+
+impl View {
+    /// Llena la pantalla sin deformar; recorta lo que sobre.
+    pub fn cover(size: [f32; 2], w: f32, h: f32) -> Self {
+        let scale = (w / size[0]).max(h / size[1]);
+        View { scale, x: (w - size[0] * scale) / 2., y: (h - size[1] * scale) / 2. }
+    }
+
+    pub fn to_scene(self, x: f32, y: f32) -> [f32; 2] {
+        [(x - self.x) / self.scale, (y - self.y) / self.scale]
+    }
+
+    pub fn to_screen(self, r: [f32; 4]) -> [f32; 4] {
+        [r[0] * self.scale + self.x, r[1] * self.scale + self.y, r[2] * self.scale, r[3] * self.scale]
+    }
+}
+
+/// Un programa de la tarjeta gráfica con lo que recibe siempre.
+struct Program {
+    id: glow::Program,
+    /// u_view, u_rect, u_rot, u_mirror, u_layer, u_color, u_add
+    loc: [Option<glow::UniformLocation>; 7],
+}
+
+impl Program {
+    fn new(gl: &glow::Context, vert: &str, frag: &str) -> Result<Self, String> {
+        unsafe {
+            let id = gl.create_program()?;
+            let mut error = String::new();
+            for (kind, src) in [(glow::VERTEX_SHADER, vert), (glow::FRAGMENT_SHADER, frag)] {
+                let s = gl.create_shader(kind)?;
+                gl.shader_source(s, src);
+                gl.compile_shader(s);
+                if !gl.get_shader_compile_status(s) {
+                    error = gl.get_shader_info_log(s);
+                }
+                gl.attach_shader(id, s);
+                // Se borra junto con el programa.
+                gl.delete_shader(s);
+            }
+            if error.is_empty() {
+                gl.link_program(id);
+                if gl.get_program_link_status(id) {
+                    let loc = ["u_view", "u_rect", "u_rot", "u_mirror", "u_layer", "u_color", "u_add"].map(|n| gl.get_uniform_location(id, n));
+                    return Ok(Program { id, loc });
+                }
+                error = gl.get_program_info_log(id);
+            }
+            gl.delete_program(id);
+            Err(error.trim().to_string())
+        }
+    }
+}
+
+pub struct Gfx {
+    gl: Arc<glow::Context>,
+    vao: glow::VertexArray,
+    main: Program,
+    /// Un programa por cada código distinto, para no compilar de nuevo al mover un control.
+    effects: HashMap<String, Program>,
+    version: &'static str,
+    s3tc: bool,
+}
+
+impl Gfx {
+    pub fn new(gl: Arc<glow::Context>) -> Result<Self, String> {
+        // El motor usa OpenGL ES; la ventana del panel puede traer el de escritorio.
+        let version = if gl.version().is_embedded { "300 es" } else { "330 core" };
+        let head = format!("#version {version}\n");
+        let main = Program::new(&gl, &(head.clone() + VERT), &(head + FRAG))?;
+        let vao = unsafe { gl.create_vertex_array()? };
+        let s3tc = gl.supported_extensions().contains("GL_EXT_texture_compression_s3tc");
+        Ok(Gfx { gl, vao, main, effects: HashMap::new(), version, s3tc })
+    }
+
+    /// Compila los efectos que falten y suelta los que ya no se usan. El que falla no se dibuja; los demás sí.
+    pub fn prepare(&mut self, effects: &[Effect]) -> Result<(), String> {
+        let mut result = Ok(());
+        for e in effects {
+            if !self.effects.contains_key(&e.source) {
+                let vert = format!("#version {}\n{VERT}", self.version);
+                let program = Program::new(&self.gl, &vert, &efecto::shader(&e.source, self.version)).map_err(|m| format!("{}:\n{m}", e.name));
+                match program {
+                    Ok(p) => drop(self.effects.insert(e.source.clone(), p)),
+                    Err(e) => result = Err(e),
+                }
+            }
+        }
+        let gl = &self.gl;
+        self.effects.retain(|source, p| {
+            let used = effects.iter().any(|e| e.source == *source);
+            if !used {
+                unsafe { gl.delete_program(p.id) };
+            }
+            used
+        });
+        result
+    }
+
+    /// Sube todas las imágenes a la tarjeta y suelta la copia en memoria.
+    pub fn load(&mut self, scene: &mut Scene) -> Result<Vec<glow::Texture>, String> {
+        self.prepare(&scene.effects)?;
+        let mut all = Vec::new();
+        for a in &mut scene.assets {
+            match self.upload(a, scene.sharp) {
+                Ok(tex) => all.push(tex),
+                Err(e) => {
+                    all.into_iter().for_each(|t| self.delete(t));
+                    return Err(e);
+                }
+            }
+            a.data = Vec::new();
+        }
+        Ok(all)
+    }
+
+    /// Vuelve a subir los textos que cambiaron, como la hora.
+    pub fn refresh(&self, scene: &mut Scene, tex: &mut [glow::Texture]) -> Result<(), String> {
+        for i in std::mem::take(&mut scene.changed) {
+            let new = self.upload(&scene.assets[i], scene.sharp)?;
+            self.delete(std::mem::replace(&mut tex[i], new));
+            scene.assets[i].data = Vec::new();
+        }
+        Ok(())
+    }
+
+    /// `sharp`: al agrandar se ven los píxeles en vez de suavizarse.
+    pub fn upload(&self, a: &Asset, sharp: bool) -> Result<glow::Texture, String> {
+        let gl = &self.gl;
+        let (w, h, n) = (a.crop[2] as i32, a.crop[3] as i32, a.layers as i32);
+        unsafe {
+            let limit = gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE).min(16384);
+            if w > limit || h > limit {
+                return Err(format!("imagen de {w}x{h}, el máximo es {limit}"));
+            }
+            let tex = gl.create_texture()?;
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(tex));
+            let layer_len = a.data.len() / n as usize;
+            let native = a.bc3 && self.s3tc;
+            gl.tex_storage_3d(glow::TEXTURE_2D_ARRAY, 1, if native { BC3 } else { glow::RGBA8 }, w, h, n);
+            for (z, px) in a.data.chunks_exact(layer_len).enumerate() {
+                if native {
+                    let px = glow::CompressedPixelUnpackData::Slice(px);
+                    gl.compressed_tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, 0, 0, z as i32, w, h, 1, BC3, px);
+                    continue;
+                }
+                let mut plain = Vec::new();
+                if a.bc3 {
+                    plain.resize((w * h * 4) as usize, 0);
+                    texpresso::Format::Bc3.decompress(px, w as usize, h as usize, &mut plain);
+                }
+                let px = glow::PixelUnpackData::Slice(Some(if a.bc3 { &plain } else { px }));
+                gl.tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, 0, 0, z as i32, w, h, 1, glow::RGBA, glow::UNSIGNED_BYTE, px);
+            }
+            for (k, v) in [
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                (glow::TEXTURE_MAG_FILTER, if sharp { glow::NEAREST } else { glow::LINEAR }),
+                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            ] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, k, v as i32);
+            }
+            match gl.get_error() {
+                glow::NO_ERROR => Ok(tex),
+                e => Err(format!("la tarjeta gráfica rechazó una imagen (error {e:#x})")),
+            }
+        }
+    }
+
+    pub fn delete(&self, tex: glow::Texture) {
+        unsafe { self.gl.delete_texture(tex) }
+    }
+
+    pub fn begin(&self, w: i32, h: i32) {
+        unsafe {
+            self.gl.viewport(0, 0, w, h);
+            self.gl.clear_color(0., 0., 0., 1.);
+            self.gl.clear(glow::COLOR_BUFFER_BIT);
+        }
+    }
+
+    /// `scene` es de donde salen los efectos; sin ella solo hay imágenes y luces.
+    pub fn draw(&self, v: View, w: f32, h: f32, tex: &[glow::Texture], quads: &[Quad], scene: Option<(&Scene, &Snapshot)>) {
+        let gl = &self.gl;
+        let view = [2. * v.scale / w, -2. * v.scale / h, 2. * v.x / w - 1., 1. - 2. * v.y / h];
+        let mut current = None;
+        unsafe {
+            // El editor dibuja dentro de la ventana de egui, que deja todo a su manera.
+            gl.bind_vertex_array(Some(self.vao));
+            gl.active_texture(glow::TEXTURE0);
+            gl.enable(glow::BLEND);
+            gl.blend_equation(glow::FUNC_ADD);
+            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+            for q in quads.iter().filter(|q| q.color[3] > 0.) {
+                let mut layer = -1.;
+                let mut program = &self.main;
+                let mut effect = None;
+                match q.tex {
+                    Paint::Light => {}
+                    Paint::Image(t) => {
+                        layer = q.layer as f32;
+                        gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(tex[t]));
+                    }
+                    Paint::Effect(i) => {
+                        let Some((scene, audio)) = scene else { continue };
+                        let e = &scene.effects[i];
+                        let Some(p) = self.effects.get(&e.source) else { continue };
+                        (program, effect) = (p, Some((e, scene, audio)));
+                    }
+                }
+                if current != Some(program.id) {
+                    gl.use_program(Some(program.id));
+                    gl.uniform_4_f32_slice(program.loc[0].as_ref(), &view);
+                    current = Some(program.id);
+                }
+                if let Some((e, scene, audio)) = effect {
+                    let set = |name: &str, v: &[f32]| {
+                        let at = gl.get_uniform_location(program.id, name);
+                        match v {
+                            [x] => gl.uniform_1_f32(at.as_ref(), *x),
+                            [x, y] => gl.uniform_2_f32(at.as_ref(), *x, *y),
+                            [x, y, z] => gl.uniform_3_f32(at.as_ref(), *x, *y, *z),
+                            _ => gl.uniform_1_f32_slice(at.as_ref(), v),
+                        }
+                    };
+                    set("tiempo", &[scene.time]);
+                    set("tamano", &[q.half[0] * 2., q.half[1] * 2.]);
+                    set("pulso", &[e.since]);
+                    set("bandas", &audio.bars);
+                    for (name, v) in [("graves", audio.bass), ("medios", audio.mid), ("agudos", audio.treble), ("volumen", audio.level), ("golpe", audio.hit())] {
+                        set(name, &[v]);
+                    }
+                    e.values.iter().for_each(|(name, v)| set(name, v));
+                }
+                let [_, rect, rot, mirror, at, color, add] = &program.loc;
+                gl.uniform_4_f32(rect.as_ref(), q.center[0], q.center[1], q.half[0], q.half[1]);
+                gl.uniform_1_f32(rot.as_ref(), q.rot);
+                gl.uniform_1_f32(mirror.as_ref(), q.mirror as i32 as f32);
+                gl.uniform_1_f32(at.as_ref(), layer);
+                gl.uniform_4_f32_slice(color.as_ref(), &q.color);
+                gl.uniform_1_f32(add.as_ref(), q.add as i32 as f32);
+                gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+            }
+        }
+    }
+
+    /// `vitral foto`: entrega el último instante, o con `all` también los de antes, 15 por segundo.
+    pub fn foto(
+        &mut self, mut scene: Scene, audio: impl Fn(f64) -> Snapshot, secs: f32, click: Option<([f32; 2], f32)>, all: bool,
+        mut save: impl FnMut(i32, i32, Vec<u8>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut tex = self.load(&mut scene)?;
+        let [w, h] = scene.size;
+        let step = 1. / 30.;
+        let steps = (secs / step) as usize;
+        let mut next = 0.;
+        for i in 0..=steps {
+            if let Some((p, every)) = click.filter(|_| i as f32 * step >= next) {
+                scene.click(p);
+                next += every;
+            }
+            let audio = audio(i as f64 * step as f64 * 2.);
+            scene.update(step, &audio);
+            if i == steps || (all && i % 2 == 0) {
+                let mut quads = Vec::new();
+                self.refresh(&mut scene, &mut tex)?;
+                scene.draw(&audio, &mut quads);
+                let px = self.offscreen(w as i32, h as i32, || {
+                    self.begin(w as i32, h as i32);
+                    self.draw(View::cover(scene.size, w, h), w, h, &tex, &quads, Some((&scene, &audio)));
+                })?;
+                save(w as i32, h as i32, px)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Dibuja fuera de pantalla y devuelve los píxeles (para `vitral foto`).
+    pub fn offscreen(&self, w: i32, h: i32, paint: impl FnOnce()) -> Result<Vec<u8>, String> {
+        let gl = &self.gl;
+        unsafe {
+            let rb = gl.create_renderbuffer()?;
+            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rb));
+            gl.renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, w, h);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(gl.create_framebuffer()?));
+            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::RENDERBUFFER, Some(rb));
+            paint();
+            let mut px = vec![0; (w * h * 4) as usize];
+            gl.read_pixels(0, 0, w, h, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(&mut px)));
+            // OpenGL entrega la imagen de abajo hacia arriba.
+            Ok(px.chunks_exact((w * 4) as usize).rev().flatten().copied().collect())
+        }
+    }
+}
