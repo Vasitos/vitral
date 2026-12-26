@@ -3,11 +3,12 @@ use crate::{
     audio::Listener,
     load::{Guard, Meter, Reason},
     gfx::{Gfx, View},
-    scene::{Action, Paint, Quad, Scene, stamp},
+    scene::{Action, Paint, Quad, stamp},
+    stage::Stage,
 };
 use super::{Res, covered::{self, Windows}, icons::{self, Icon}};
 use khronos_egl as egl;
-use crate::config::{Status, Config, config_file, wallpaper_dir};
+use crate::config::{Status, Config, config_file};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData, Region},
     delegate_dispatch2, delegate_registry,
@@ -33,7 +34,7 @@ use smithay_client_toolkit::{
 };
 use std::{
     process::Command,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 use wayland_client::{
     Connection, Proxy, QueueHandle,
@@ -88,6 +89,8 @@ pub fn offscreen<T>(draw: impl FnOnce(&mut Gfx) -> Result<T, String>) -> Res<T> 
 
 struct Screen {
     output: wl_output::WlOutput,
+    /// DP-2, as in the settings.
+    name: String,
     layer: LayerSurface,
     target: Option<(egl::Surface, WlEglSurface)>,
     /// In points; in pixels it is this times `scale`.
@@ -125,8 +128,7 @@ pub struct App {
     screens: Vec<Screen>,
     egl: Egl,
     gfx: Gfx,
-    scene: Scene,
-    tex: Vec<glow::Texture>,
+    stage: Stage,
     icons: Vec<Icon>,
     icon_tex: Vec<glow::Texture>,
     hover_icon: Option<usize>,
@@ -147,7 +149,6 @@ pub struct App {
 pub fn run(config: Config) -> Res<()> {
     // Before loading anything: a change made while starting must not be lost.
     let started = stamp(&config_file());
-    let scene_dir = wallpaper_dir(&config.wallpaper)?;
     let conn = Connection::connect_to_env()?;
     let (globals, queue) = registry_queue_init(&conn)?;
     let qh: QueueHandle<App> = queue.handle();
@@ -155,11 +156,8 @@ pub fn run(config: Config) -> Res<()> {
     let handle = events.handle();
     WaylandSource::new(conn.clone(), queue).insert(handle.clone()).map_err(|e| e.error)?;
 
-    let mut scene = Scene::load(&scene_dir)?;
     let egl = Egl::new(&conn)?;
-    let mut gfx = egl.gfx()?;
-    let tex = gfx.load(&mut scene)?;
-    println!("vitral: wallpaper “{}”", scene.name);
+    let gfx = egl.gfx()?;
 
     let mut app = App {
         registry: RegistryState::new(&globals),
@@ -175,8 +173,7 @@ pub fn run(config: Config) -> Res<()> {
         screens: Vec::new(),
         egl,
         gfx,
-        scene,
-        tex,
+        stage: Stage::default(),
         icons: Vec::new(),
         icon_tex: Vec::new(),
         hover_icon: None,
@@ -194,31 +191,23 @@ pub fn run(config: Config) -> Res<()> {
     covered::watch(&globals, &app.qh);
     app.load_icons();
 
-    // Reload when the wallpaper changes, is edited, or desktop files move.
+    // Reload when the settings change, a wallpaper is edited or its time comes, or desktop files move.
     let desktop = icons::desktop_dir();
-    let watched = move |app: &App| {
-        let scene = wallpaper_dir(&app.config.wallpaper).ok().and_then(|d| app.scene.edited(&d));
-        [stamp(&config_file()), scene, stamp(&desktop)]
-    };
-    let mut before: [Option<SystemTime>; 3] = watched(&app);
-    before[0] = started;
+    let mut before = [started, stamp(&desktop)];
     let every = Duration::from_secs(1);
     let watch = move |_: Instant, _: &mut (), app: &mut App| {
-        let now = watched(app);
-        let wallpaper = app.config.wallpaper.clone();
-        if now[..2] != before[..2] {
-            if let Err(e) = app.reload(now[1] != before[1]) {
+        // The time from before reloading: whatever changes meanwhile is handled on the next round.
+        let now = [stamp(&config_file()), stamp(&desktop)];
+        if now[0] != before[0] {
+            if let Err(e) = app.reload() {
                 eprintln!("vitral: staying as it was: {e}");
             }
         }
-        if now[2] != before[2] {
+        if now[1] != before[1] {
             app.load_icons();
         }
-        // The time from before reloading: whatever changes meanwhile is handled on the next round.
         before = now;
-        if app.config.wallpaper != wallpaper {
-            before[1] = watched(app)[1];
-        }
+        app.sync(false);
         TimeoutAction::ToDuration(every)
     };
     handle.insert_source(Timer::from_duration(every), watch).map_err(|e| e.error)?;
@@ -254,16 +243,9 @@ impl App {
     }
 
     /// Applies the new settings without closing anything. If something is wrong, everything stays as it was.
-    fn reload(&mut self, scene_edited: bool) -> Res<()> {
+    fn reload(&mut self) -> Res<()> {
         let new = Config::load()?;
         crate::i18n::set(&new.language);
-        if scene_edited || new.wallpaper != self.config.wallpaper {
-            let mut scene = Scene::load(&wallpaper_dir(&new.wallpaper)?)?;
-            let tex = self.gfx.load(&mut scene)?;
-            std::mem::replace(&mut self.tex, tex).into_iter().for_each(|t| self.gfx.delete(t));
-            println!("vitral: wallpaper “{}”", scene.name);
-            self.scene = scene;
-        }
         let old = std::mem::replace(&mut self.config, new);
         if !self.config.pause_on_load {
             self.guard = Guard::default();
@@ -278,13 +260,27 @@ impl App {
                 _ => {}
             }
         }
+        self.sync(true);
+        Ok(())
+    }
+
+    /// Puts on every monitor what it has to show now.
+    fn sync(&mut self, redraw: bool) {
+        let names: Vec<_> = self.screens.iter().map(|s| s.name.clone()).collect();
+        let changed = self.stage.sync(&mut self.gfx, &self.config, &names).unwrap_or_else(|e| {
+            eprintln!("vitral: {e}");
+            self.failed = true;
+            false
+        });
+        if !changed && !redraw {
+            return;
+        }
         for i in 0..self.screens.len() {
             self.set_input_region(i);
             // So a covered monitor also shows the change.
             self.screens[i].drawn = false;
         }
         self.windows_changed();
-        Ok(())
     }
 
     fn load_icons(&mut self) {
@@ -320,8 +316,9 @@ impl App {
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.commit();
         let icons = info.logical_position == Some((0, 0));
-        self.screens.push(Screen { output, layer, target: None, size: [0.; 2], scale: info.scale_factor, icons, ready: false, covered: false, drawn: false });
-        self.windows_changed();
+        let name = info.name.unwrap_or_default();
+        self.screens.push(Screen { output, name, layer, target: None, size: [0.; 2], scale: info.scale_factor, icons, ready: false, covered: false, drawn: false });
+        self.sync(true);
     }
 
     /// Stills covered monitors and wakes the uncovered ones.
@@ -376,9 +373,10 @@ impl App {
     fn set_input_region(&self, i: usize) {
         let s = &self.screens[i];
         let Ok(region) = Region::new(&self.compositor) else { return };
-        let view = View::cover(self.scene.size, s.size[0], s.size[1]);
+        let Some(show) = self.stage.on(&s.name) else { return };
+        let view = View::cover(show.scene.size, s.size[0], s.size[1]);
         let icons = (0..if s.icons { self.icons.len() } else { 0 }).map(|n| icons::place(n, s.size[1]));
-        for [x, y, w, h] in self.scene.hits().filter(|_| self.config.clicks).map(|r| view.to_screen(r)).chain(icons) {
+        for [x, y, w, h] in show.scene.hits().filter(|_| self.config.clicks).map(|r| view.to_screen(r)).chain(icons) {
             region.add(x as i32, y as i32, w as i32, h as i32);
         }
         s.layer.wl_surface().set_input_region(Some(region.wl_region()));
@@ -405,21 +403,15 @@ impl App {
         let dt = self.last_tick.elapsed().as_secs_f32().min(0.1);
         self.last_tick = Instant::now();
         let audio = self.audio.as_ref().map(Listener::get).unwrap_or_default();
-        self.scene.update(dt, &audio);
-        self.gfx.refresh(&mut self.scene, &mut self.tex)?;
-        let mut quads = Vec::new();
-        self.scene.draw(&audio, &mut quads);
-        // With premultiplied alpha, darkening the color is enough.
-        for q in &mut quads {
-            q.color[..3].iter_mut().for_each(|c| *c *= self.config.brightness);
-        }
+        let drawn = |m: &str| self.screens.iter().any(|s| s.name == m && s.wants_frame());
+        self.stage.step(&self.gfx, drawn, dt, &audio, self.config.brightness)?;
         for s in self.screens.iter_mut().filter(|s| s.wants_frame()) {
-            let Some((surface, _)) = &s.target else { continue };
+            let (Some((surface, _)), Some(show)) = (&s.target, self.stage.on(&s.name)) else { continue };
             let Egl { api, display, context, .. } = &self.egl;
             api.make_current(*display, Some(*surface), Some(*surface), Some(*context))?;
             let [w, h] = s.pixels();
             self.gfx.begin(w as i32, h as i32);
-            self.gfx.draw(View::cover(self.scene.size, w, h), w, h, &self.tex, &quads, Some((&self.scene, &audio)));
+            self.gfx.draw(View::cover(show.scene.size, w, h), w, h, &show.tex, &show.quads, Some((&show.scene, &audio)));
             if s.icons && !self.icon_tex.is_empty() {
                 let icons = icon_quads(self.icon_tex.len(), self.hover_icon, s.size[1]);
                 self.gfx.draw(View { scale: s.scale as f32, x: 0., y: 0. }, w, h, &self.icon_tex, &icons, None);
@@ -440,11 +432,11 @@ impl App {
         (0..self.icons.len()).find(hit).filter(|_| s.icons)
     }
 
-    fn click(&mut self, icon: Option<usize>, p: [f32; 2]) {
+    fn click(&mut self, monitor: &str, icon: Option<usize>, p: [f32; 2]) {
         let Some(i) = icon else {
             self.awake = Instant::now() + AWAKE;
             self.windows_changed();
-            let args = match self.scene.click(p) {
+            let args = match self.stage.on_mut(monitor).and_then(|s| s.scene.click(p)) {
                 Some(Action::PauseMusic) => "play-pause",
                 Some(Action::NextTrack) => "next",
                 None => return,
@@ -565,12 +557,13 @@ impl PointerHandler for App {
         for e in events {
             let Some(s) = self.screens.iter().find(|s| s.layer.wl_surface() == &e.surface) else { continue };
             let (x, y) = (e.position.0 as f32, e.position.1 as f32);
-            let p = View::cover(self.scene.size, s.size[0], s.size[1]).to_scene(x, y);
-            let icon = self.icon_at(s, x, y);
+            let Some(show) = self.stage.on(&s.name) else { continue };
+            let p = View::cover(show.scene.size, s.size[0], s.size[1]).to_scene(x, y);
+            let (icon, name) = (self.icon_at(s, x, y), s.name.clone());
             match e.kind {
                 PointerEventKind::Leave { .. } => {
                     self.hover_icon = None;
-                    self.scene.pointer(None);
+                    self.stage.pointer(None);
                     continue;
                 }
                 PointerEventKind::Enter { serial } => {
@@ -578,11 +571,11 @@ impl PointerHandler for App {
                         shape.set_shape(serial, Shape::Pointer);
                     }
                 }
-                PointerEventKind::Press { button: LEFT, .. } => self.click(icon, p),
+                PointerEventKind::Press { button: LEFT, .. } => self.click(&name, icon, p),
                 _ => {}
             }
             self.hover_icon = icon;
-            self.scene.pointer(icon.is_none().then_some(p));
+            self.stage.pointer(icon.is_none().then_some((&name, p)));
         }
     }
 }

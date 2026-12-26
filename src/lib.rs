@@ -15,6 +15,7 @@ pub mod import;
 pub mod platform;
 pub mod bundled;
 pub mod scene;
+pub mod stage;
 
 use platform::{Os, Processes};
 use std::{process::Command, thread};

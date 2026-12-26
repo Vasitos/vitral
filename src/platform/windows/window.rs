@@ -2,9 +2,10 @@
 use crate::{
     audio::Listener,
     load::{Guard, Meter, Reason},
-    config::{Status, Config, config_file, wallpaper_dir},
+    config::{Status, Config, config_file},
     gfx::{Gfx, View},
-    scene::{Action, Scene, stamp},
+    scene::{Action, stamp},
+    stage::Stage,
 };
 use super::{Res, system::{Turn, limit, wide}};
 use std::{
@@ -285,8 +286,7 @@ fn press_key(key: u16) {
 
 struct App {
     config: Config,
-    scene: Scene,
-    tex: Vec<glow::Texture>,
+    stage: Stage,
     screens: Vec<Screen>,
     audio: Option<Listener>,
     guard: Guard,
@@ -307,17 +307,13 @@ pub fn run(config: Config) -> Res<()> {
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     // Before loading anything: a change made while starting must not be lost.
     let started = stamp(&config_file());
-    let mut scene = Scene::load(&wallpaper_dir(&config.wallpaper)?)?;
-    let (gl, mut gfx) = Gl::new()?;
-    let tex = gfx.load(&mut scene)?;
-    println!("vitral: wallpaper “{}”", scene.name);
+    let (gl, gfx) = Gl::new()?;
     let now = Instant::now();
-    let mut app = App { config, scene, tex, screens: Vec::new(), audio: None, guard: Guard::default(), paused: false, awake: now, pressed: false, gfx, gl };
+    let mut app = App { config, stage: Stage::default(), screens: Vec::new(), audio: None, guard: Guard::default(), paused: false, awake: now, pressed: false, gfx, gl };
     app.monitors();
+    app.sync(true)?;
 
-    let watched = |app: &App| [stamp(&config_file()), wallpaper_dir(&app.config.wallpaper).ok().and_then(|d| app.scene.edited(&d))];
-    let mut before = watched(&app);
-    before[0] = started;
+    let mut before = started;
     let (mut meter, mut last, mut second, mut measure) = (Meter::new(), now, now, now);
     let mut load = (None, None);
     loop {
@@ -335,18 +331,15 @@ pub fn run(config: Config) -> Res<()> {
         }
         if second.elapsed() >= Duration::from_secs(1) {
             second = Instant::now();
-            let now = watched(&app);
-            let wallpaper = app.config.wallpaper.clone();
+            let now = stamp(&config_file());
             if now != before {
-                if let Err(e) = app.reload(now[1] != before[1]) {
+                if let Err(e) = app.reload() {
                     eprintln!("vitral: staying as it was: {e}");
                 }
             }
             before = now;
-            if app.config.wallpaper != wallpaper {
-                before[1] = watched(&app)[1];
-            }
             app.monitors();
+            app.sync(false)?;
             if measure.elapsed() >= Duration::from_secs(2) {
                 measure = Instant::now();
                 load = meter.sample();
@@ -393,22 +386,25 @@ impl App {
     }
 
     /// Applies the new settings without closing anything. If something is wrong, everything stays as it was.
-    fn reload(&mut self, scene_edited: bool) -> Res<()> {
+    fn reload(&mut self) -> Res<()> {
         let new = Config::load()?;
         crate::i18n::set(&new.language);
-        if scene_edited || new.wallpaper != self.config.wallpaper {
-            let mut scene = Scene::load(&wallpaper_dir(&new.wallpaper)?)?;
-            let tex = self.gfx.load(&mut scene)?;
-            std::mem::replace(&mut self.tex, tex).into_iter().for_each(|t| self.gfx.delete(t));
-            println!("vitral: wallpaper “{}”", scene.name);
-            self.scene = scene;
-        }
         self.config = new;
         if !self.config.pause_on_load {
             self.guard = Guard::default();
         }
-        // So a covered monitor also shows the change.
-        self.screens.iter_mut().for_each(|s| s.drawn = false);
+        self.sync(true)
+    }
+
+    /// Puts on every monitor what it has to show now.
+    fn sync(&mut self, redraw: bool) -> Res<()> {
+        // Uploading images needs the context, and drawing left it in some monitor's window.
+        unsafe { wglMakeCurrent(GetDC(self.gl.window), self.gl.context) };
+        let names: Vec<_> = self.screens.iter().map(|s| s.name.clone()).collect();
+        if self.stage.sync(&mut self.gfx, &self.config, &names)? || redraw {
+            // So a covered monitor also shows the change.
+            self.screens.iter_mut().for_each(|s| s.drawn = false);
+        }
         Ok(())
     }
 
@@ -442,16 +438,18 @@ impl App {
         let click = down && !self.pressed;
         self.pressed = down;
         let inside = |s: &&Screen| at.x >= s.area.left && at.x < s.area.right && at.y >= s.area.top && at.y < s.area.bottom;
-        let Some(s) = self.screens.iter().find(inside).filter(|_| under && self.config.clicks) else { return self.scene.pointer(None) };
-        let [w, h] = s.size();
-        let p = View::cover(self.scene.size, w, h).to_scene((at.x - s.area.left) as f32, (at.y - s.area.top) as f32);
-        self.scene.pointer(Some(p));
-        if !click || !self.scene.hits().any(|[x, y, w, h]| p[0] >= x && p[0] < x + w && p[1] >= y && p[1] < y + h) {
+        let Some(s) = self.screens.iter().find(inside).filter(|_| under && self.config.clicks) else { return self.stage.pointer(None) };
+        let ([w, h], name) = (s.size(), s.name.clone());
+        let Some(show) = self.stage.on(&name) else { return };
+        let p = View::cover(show.scene.size, w, h).to_scene((at.x - s.area.left) as f32, (at.y - s.area.top) as f32);
+        let hit = show.scene.hits().any(|[x, y, w, h]| p[0] >= x && p[0] < x + w && p[1] >= y && p[1] < y + h);
+        self.stage.pointer(Some((&name, p)));
+        if !click || !hit {
             return;
         }
         self.awake = Instant::now() + AWAKE;
         self.covered();
-        match self.scene.click(p) {
+        match self.stage.on_mut(&name).and_then(|s| s.scene.click(p)) {
             Some(Action::PauseMusic) => press_key(VK_MEDIA_PLAY_PAUSE),
             Some(Action::NextTrack) => press_key(VK_MEDIA_NEXT_TRACK),
             None => {}
@@ -460,24 +458,19 @@ impl App {
 
     fn tick(&mut self, dt: f32) -> Res<()> {
         let audio = self.audio.as_ref().map(Listener::get).unwrap_or_default();
-        self.scene.update(dt, &audio);
         // Even if a monitor's window closed, the context lives on in the invisible one.
         unsafe { wglMakeCurrent(GetDC(self.gl.window), self.gl.context) };
-        self.gfx.refresh(&mut self.scene, &mut self.tex)?;
-        let mut quads = Vec::new();
-        self.scene.draw(&audio, &mut quads);
-        // With premultiplied alpha, darkening the color is enough.
-        for q in &mut quads {
-            q.color[..3].iter_mut().for_each(|c| *c *= self.config.brightness);
-        }
+        let drawn = |m: &str| self.screens.iter().any(|s| s.name == m && !(s.covered && s.drawn));
+        self.stage.step(&self.gfx, drawn, dt, &audio, self.config.brightness)?;
         for s in self.screens.iter_mut().filter(|s| !(s.covered && s.drawn)) {
+            let Some(show) = self.stage.on(&s.name) else { continue };
             // Fails if the desktop restarted: `monitors` opens it again.
             if unsafe { wglMakeCurrent(s.dc, self.gl.context) } == 0 {
                 continue;
             }
             let [w, h] = s.size();
             self.gfx.begin(w as i32, h as i32);
-            self.gfx.draw(View::cover(self.scene.size, w, h), w, h, &self.tex, &quads, Some((&self.scene, &audio)));
+            self.gfx.draw(View::cover(show.scene.size, w, h), w, h, &show.tex, &show.quads, Some((&show.scene, &audio)));
             unsafe { SwapBuffers(s.dc) };
             s.drawn = true;
         }

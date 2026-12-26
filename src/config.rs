@@ -1,7 +1,7 @@
 //! Settings shared by the engine and the panel.
-use crate::{bundled, i18n, legacy::{self, manifest_file, read_manifest}, platform::{Files, Os, Place}};
+use crate::{bundled, i18n, legacy::{self, manifest_file, read_manifest}, platform::{Files, Locale, Os, Place}};
 use serde::{Deserialize, Serialize};
-use std::{env, fs, io, path::{Path, PathBuf}};
+use std::{collections::BTreeMap, env, fs, io, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -34,6 +34,41 @@ pub struct Config {
     pub gpu_limit: u32,
     #[serde(alias = "monitores_apagados")]
     pub disabled_monitors: Vec<String>,
+    /// Whether the wallpaper changes by itself.
+    pub change: Change,
+    /// Minutes each one lasts.
+    pub change_every: u32,
+    /// The ones that take turns; empty for all of them.
+    pub playlist: Vec<String>,
+    /// Monitors with a wallpaper of their own, which never changes by itself.
+    pub monitor_wallpapers: BTreeMap<String, String>,
+    pub schedule: Vec<Slot>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Change {
+    #[default]
+    Never,
+    /// Every `change_every` minutes.
+    Turns,
+    /// By the time of day.
+    Schedule,
+}
+
+/// From this time until the next slot.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Slot {
+    /// `07:30`
+    pub from: String,
+    pub wallpaper: String,
+}
+
+/// Minutes since midnight.
+pub fn minutes(time: &str) -> Option<u32> {
+    let (h, m) = time.split_once(':')?;
+    let (h, m) = (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?);
+    (h < 24 && m < 60).then_some(h * 60 + m)
 }
 
 impl Default for Config {
@@ -52,6 +87,11 @@ impl Default for Config {
             cpu_limit: 85,
             gpu_limit: 85,
             disabled_monitors: Vec::new(),
+            change: Change::Never,
+            change_every: 30,
+            playlist: Vec::new(),
+            monitor_wallpapers: BTreeMap::new(),
+            schedule: Vec::new(),
         }
     }
 }
@@ -75,7 +115,57 @@ impl Config {
         c.cpu_limit = c.cpu_limit.clamp(20, 100);
         c.gpu_limit = c.gpu_limit.clamp(20, 100);
         c.brightness = if c.brightness.is_finite() { c.brightness.clamp(0.2, 1.) } else { 1. };
+        c.change_every = c.change_every.clamp(1, 1440);
+        if let Some(bad) = c.schedule.iter().find(|s| minutes(&s.from).is_none()) {
+            return Err(tr!("“{0}” is not a time like 07:30", bad.from));
+        }
         Ok(c)
+    }
+
+    /// What this monitor has to show right now.
+    pub fn wallpaper_on(&self, monitor: &str) -> String {
+        let clock = minutes(&Os::date("%H:%M")).unwrap_or(0);
+        let since = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() / 60);
+        self.pick(monitor, clock, since, installed)
+    }
+
+    /// It only depends on the clock: after a restart it goes on where it was, and there is nothing to save.
+    fn pick(&self, monitor: &str, clock: u32, since: u64, installed: impl Fn() -> Vec<String>) -> String {
+        let own = || self.monitor_wallpapers.get(monitor).cloned();
+        let turn = || {
+            let all = if self.playlist.is_empty() { installed() } else { self.playlist.clone() };
+            let n = since / self.change_every as u64;
+            (!all.is_empty()).then(|| all[(n % all.len() as u64) as usize].clone())
+        };
+        let slot = || {
+            // Before the first one of the day, the last one of yesterday goes on.
+            let key = |s: &&Slot| minutes(&s.from).map(|from| (from <= clock, from));
+            self.schedule.iter().max_by_key(key).map(|s| s.wallpaper.clone())
+        };
+        let by_itself = || match self.change {
+            Change::Never => None,
+            Change::Turns => turn(),
+            Change::Schedule => slot(),
+        };
+        own().or_else(by_itself).unwrap_or_else(|| self.wallpaper.clone())
+    }
+
+    /// The person chose this one for a monitor, or for all of them: it stays until they choose again.
+    pub fn choose(&mut self, id: String, monitor: Option<&str>) {
+        match monitor {
+            Some(m) => drop(self.monitor_wallpapers.insert(m.into(), id)),
+            None => {
+                self.monitor_wallpapers.clear();
+                (self.wallpaper, self.change) = (id, Change::Never);
+            }
+        }
+    }
+
+    /// It was deleted: nothing may name it any more.
+    pub fn forget(&mut self, id: &str) {
+        self.playlist.retain(|w| w != id);
+        self.schedule.retain(|s| s.wallpaper != id);
+        self.monitor_wallpapers.retain(|_, w| w != id);
     }
 
     /// Writes to the side and renames: the engine never reads a half-written file.
@@ -154,6 +244,14 @@ pub fn wallpaper_dir(name: &str) -> Result<PathBuf, String> {
     if manifest_file(&dir).exists() { Ok(dir) } else { Err(tr!("wallpaper “{0}” not found ({1})", name, dir.display())) }
 }
 
+/// The folders of the installed wallpapers.
+fn installed() -> Vec<String> {
+    let all = fs::read_dir(wallpapers()).into_iter().flatten().flatten();
+    let mut all: Vec<_> = all.filter(|e| manifest_file(&e.path()).exists()).filter_map(|e| e.file_name().into_string().ok()).filter(|n| !n.starts_with('.')).collect();
+    all.sort();
+    all
+}
+
 /// Installed wallpapers: folder and visible name, in order.
 pub fn list() -> Vec<(String, String)> {
     let entry = |e: fs::DirEntry| {
@@ -183,7 +281,32 @@ mod tests {
         let c = Config::parse("fps = 9000\nbrightness = nan").unwrap();
         assert_eq!((c.fps, c.brightness), (60, 1.));
         assert!(Config::parse("fps = \"a lot\"").is_err());
-        let c = Config { brightness: 0.5, disabled_monitors: vec!["DP-3".into()], ..Default::default() };
+        assert!(Config::parse("schedule = [{ from = \"25:00\", wallpaper = \"x\" }]").is_err());
+        let c = Config { brightness: 0.5, disabled_monitors: vec!["DP-3".into()], change: Change::Schedule, schedule: vec![Slot { from: "07:30".into(), wallpaper: "x".into() }],
+            monitor_wallpapers: [("DP-3".to_string(), "y".to_string())].into(), ..Default::default() };
         assert_eq!(Config::parse(&toml::to_string(&c).unwrap()).unwrap(), c);
+    }
+
+    #[test]
+    fn each_monitor_at_each_time() {
+        let slot = |from: &str, wallpaper: &str| Slot { from: from.into(), wallpaper: wallpaper.into() };
+        let mut c = Config { schedule: vec![slot("20:00", "night"), slot("07:30", "day")], monitor_wallpapers: [("B".into(), "own".into())].into(), ..Default::default() };
+        let pick = |c: &Config, m: &str, clock: &str, since| c.pick(m, minutes(clock).unwrap(), since, || vec!["x".into(), "y".into()]);
+        assert_eq!(pick(&c, "A", "12:00", 0), "lake");
+        c.change = Change::Schedule;
+        for (time, id) in [("00:00", "night"), ("07:29", "night"), ("07:30", "day"), ("19:59", "day"), ("20:00", "night"), ("23:59", "night")] {
+            assert_eq!(pick(&c, "A", time, 0), id, "{time}");
+        }
+        assert_eq!(pick(&c, "B", "12:00", 0), "own");
+        (c.change, c.change_every) = (Change::Turns, 10);
+        assert_eq!([0, 9, 10, 20].map(|since| pick(&c, "A", "12:00", since)), ["x", "x", "y", "x"]);
+        c.playlist = vec!["z".into()];
+        assert_eq!(pick(&c, "A", "12:00", 10), "z");
+        ["night", "z", "own"].iter().for_each(|id| c.forget(id));
+        assert_eq!((c.schedule.len(), c.playlist.len(), c.monitor_wallpapers.len()), (1, 0, 0));
+        c.choose("lake".into(), Some("B"));
+        assert_eq!((c.change, pick(&c, "B", "12:00", 0).as_str()), (Change::Turns, "lake"));
+        c.choose("city".into(), None);
+        assert_eq!((c.change, pick(&c, "B", "12:00", 0).as_str()), (Change::Never, "city"));
     }
 }

@@ -127,6 +127,12 @@ impl Gfx {
 
     /// Compiles missing effects and drops unused ones. One that fails is not drawn; the others are.
     pub fn prepare(&mut self, effects: &[Effect]) -> Result<(), String> {
+        let result = self.compile(effects);
+        self.keep_effects(|source| effects.iter().any(|e| e.source == source));
+        result
+    }
+
+    fn compile(&mut self, effects: &[Effect]) -> Result<(), String> {
         let mut result = Ok(());
         for e in effects {
             if !self.effects.contains_key(&e.source) {
@@ -138,20 +144,23 @@ impl Gfx {
                 }
             }
         }
+        result
+    }
+
+    pub fn keep_effects(&mut self, used: impl Fn(&str) -> bool) {
         let gl = &self.gl;
         self.effects.retain(|source, p| {
-            let used = effects.iter().any(|e| e.source == *source);
+            let used = used(source);
             if !used {
                 unsafe { gl.delete_program(p.id) };
             }
             used
         });
-        result
     }
 
     /// Uploads every image to the card and drops the copy in memory.
     pub fn load(&mut self, scene: &mut Scene) -> Result<Vec<glow::Texture>, String> {
-        self.prepare(&scene.effects)?;
+        self.compile(&scene.effects)?;
         let mut all = Vec::new();
         for a in &mut scene.assets {
             match self.upload(a, scene.sharp) {

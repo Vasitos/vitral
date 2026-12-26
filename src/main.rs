@@ -14,6 +14,7 @@ vitral: animated and interactive wallpapers
   vitral                                 shows the chosen wallpaper
   vitral list                            installed wallpapers
   vitral use <wallpaper>                 changes the wallpaper (also the one on screen)
+  vitral use <wallpaper> <monitor>       only on that monitor, like DP-2
   vitral add <file>                      installs a .vitral, or makes a wallpaper from an image or a GIF
   vitral share <wallpaper> <file>        saves the wallpaper in a single .vitral file
   vitral import <gif|folder of svg> <tpz> [--remove-background | --remove-holes]
@@ -78,12 +79,14 @@ fn run() -> Result<(), String> {
             }
             share::save(&wallpaper_dir(wallpaper)?, &out).map(|_| println!("{}", out.display()))
         }
-        ["use", name] => {
+        ["use", name, ref monitor @ ..] if monitor.len() < 2 => {
             let dir = wallpaper_dir(name)?;
             scene::Scene::load(&dir)?;
             // A relative path would stop working when started from another folder.
             let wallpaper = if is_path(name) { dir.canonicalize().map_err(|e| e.to_string())?.display().to_string() } else { name.into() };
-            Config { wallpaper, ..Config::load()? }.save()
+            let mut config = Config::load()?;
+            config.choose(wallpaper, monitor.first().copied());
+            config.save()
         }
         ["bundled", from, to] => {
             bundled::copy(from.as_ref(), to.as_ref())?.iter().for_each(|m| eprintln!("{m}"));
