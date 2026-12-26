@@ -73,19 +73,30 @@ Screenshot 'change' | Out-Null
 Add-Type -Name Win -Namespace Test -MemberDefinition '
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string kind, string title);
   [DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b);
-  [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr w);'
+  [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr w);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);'
+function Press($keys) {
+  $keys | ForEach-Object { [Test.Win]::keybd_event($_, 0, 0, [UIntPtr]::Zero) }
+  $keys | ForEach-Object { [Test.Win]::keybd_event($_, 0, 2, [UIntPtr]::Zero) }
+  Start-Sleep 1
+}
+# Windows keeps the new icons behind an arrow: Windows+B goes there and Enter opens it.
+Press 0x5B, 0x42
+Press 0x0D
+Screenshot 'icon' | Out-Null
+Press 0x1B
 function Click-Icon {
-  $icon = [Test.Win]::FindWindow('tray_icon_app', $null)
+  $icon = [Test.Win]::FindWindow('tray_icon_app', [NullString]::Value)
   if ($icon -eq [IntPtr]::Zero) { throw 'There is no icon next to the clock' }
   [Test.Win]::SendMessage($icon, 6002, [IntPtr]::Zero, [IntPtr]0x202) | Out-Null
   Start-Sleep 5
 }
-$panel.Refresh()
-if (-not [Test.Win]::IsIconic($panel.MainWindowHandle)) { throw 'The panel was not minimized' }
+$window = [Test.Win]::FindWindow('Window Class', 'Vitral')
+if (-not [Test.Win]::IsIconic($window)) { throw 'The panel was not minimized' }
 Click-Icon
-if ([Test.Win]::IsIconic($panel.MainWindowHandle)) { throw 'The icon did not bring the panel back' }
+if ([Test.Win]::IsIconic($window)) { throw 'The icon did not bring the panel back' }
 if (@(Get-Process vitral-panel).Count -ne 1) { throw 'The icon opened a second panel' }
-Screenshot 'icon' | Out-Null
+Screenshot 'back' | Out-Null
 Stop-Process $panel
 Start-Sleep 1
 Click-Icon
