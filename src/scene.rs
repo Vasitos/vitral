@@ -505,6 +505,11 @@ pub struct Scene {
     pub changed: Vec<usize>,
     layers: Vec<Kind>,
     pointer: Option<[f32; 2]>,
+    /// For the effects: where the mouse is, following it gently, and in the center when it is somewhere else.
+    pub mouse: [f32; 2],
+    clicked: [f32; 2],
+    /// The local time, from 0 to 24.
+    pub hour: f32,
     pub time: f32,
     last_beat: i64,
     rng: u32,
@@ -628,7 +633,7 @@ impl Scene {
         }
         // So they do not always come out the same in the same order; never zero, or the generator stays at zero.
         let rng = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(1, |d| d.subsec_nanos() | 1);
-        Ok(Scene { name: m.name, size: m.size, sharp: m.pixelated, assets, files, effects, changed: Vec::new(), layers, pointer: None, time: 0., last_beat: 0, rng, events: Vec::new(), road: 0., pace: 0.3, level: 0 })
+        Ok(Scene { name: m.name, size: m.size, sharp: m.pixelated, assets, files, effects, changed: Vec::new(), layers, pointer: None, mouse: m.size.map(|v| v / 2.), clicked: m.size.map(|v| v / 2.), hour: i18n::hour(), time: 0., last_beat: 0, rng, events: Vec::new(), road: 0., pace: 0.3, level: 0 })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -643,7 +648,7 @@ impl Scene {
         }
         if let LayerDef::Effect { file, settings, .. } = &def {
             let code = source.code(file)?;
-            effects.push(Effect { values: values(file, &code, settings)?, name: file.clone(), source: code, since: 3600. });
+            effects.push(Effect { values: values(file, &code, settings)?, name: file.clone(), source: code, since: 3600., touch: [0.; 2] });
         }
         let mut tex = |name: String| -> Result<usize, String> {
             if let Some(&i) = seen.get(&name) {
@@ -787,6 +792,7 @@ impl Scene {
     }
 
     pub fn click(&mut self, p: [f32; 2]) -> Option<Action> {
+        self.clicked = p;
         // Front to back, as they are seen.
         for l in self.layers.iter_mut().rev() {
             match l {
@@ -823,6 +829,11 @@ impl Scene {
     pub fn update(&mut self, dt: f32, audio: &Snapshot) {
         // It restarts long before an f32 loses its decimals.
         self.time = (self.time + dt) % 36_000.;
+        self.hour = i18n::hour();
+        let to = self.pointer.unwrap_or(self.size.map(|v| v / 2.));
+        for (at, to) in self.mouse.iter_mut().zip(to) {
+            *at += (to - *at) * (dt * 5.).min(1.);
+        }
         let beat = audio.beats() as i64;
         let new_beat = audio.music && beat > self.last_beat;
         let new_phrase = audio.music && beat / PHRASE != self.last_beat / PHRASE;
@@ -846,8 +857,12 @@ impl Scene {
         for l in &mut self.layers {
             match l {
                 Kind::Effect { index, event: Some(event), .. } => {
-                    let since = &mut self.effects[*index].since;
-                    *since = if events.contains(event) { 0. } else { (*since + dt).min(3600.) };
+                    let e = &mut self.effects[*index];
+                    if events.contains(event) {
+                        (e.since, e.touch) = (0., self.clicked);
+                    } else {
+                        e.since = (e.since + dt).min(3600.);
+                    }
                 }
                 Kind::Text(t) if t.clock => {
                     let now = t.now();

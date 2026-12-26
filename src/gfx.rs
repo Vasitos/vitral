@@ -74,11 +74,11 @@ struct Program {
     loc: [Option<glow::UniformLocation>; 7],
     /// What the engine gives every effect, in the order of `GIVEN`, and the effect's own controls. Asked only once: by
     /// name, on every frame, the driver has to look for them.
-    given: [Option<glow::UniformLocation>; 9],
+    given: [Option<glow::UniformLocation>; GIVEN.len()],
     own: HashMap<String, glow::UniformLocation>,
 }
 
-const GIVEN: [&str; 9] = ["time", "size", "since", "bands", "bass", "mids", "treble", "volume", "beat"];
+const GIVEN: [&str; 12] = ["time", "size", "since", "bands", "bass", "mids", "treble", "volume", "beat", "mouse", "touch", "hour"];
 
 impl Program {
     /// `effect` is the code of the person, inside `frag`.
@@ -332,9 +332,11 @@ impl Gfx {
                         [x, y, z] => gl.uniform_3_f32(at, *x, *y, *z),
                         _ => gl.uniform_1_f32_slice(at, v),
                     };
+                    // From the wallpaper to this canvas.
+                    let on = |p: [f32; 2]| [0, 1].map(|i| (p[i] - q.center[i]) / (q.half[i] * 2.) + 0.5);
                     let given: [&[f32]; GIVEN.len()] = [
                         &[scene.time], &[q.half[0] * 2., q.half[1] * 2.], &[e.since], &audio.bars, &[audio.bass], &[audio.mid], &[audio.treble],
-                        &[audio.level], &[audio.hit()],
+                        &[audio.level], &[audio.hit()], &on(scene.mouse), &on(e.touch), &[scene.hour],
                     ];
                     program.given.iter().zip(given).for_each(|(at, v)| set(at.as_ref(), v));
                     e.values.iter().for_each(|(name, v)| set(program.own.get(name), v));

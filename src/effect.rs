@@ -27,10 +27,17 @@ void main() {
     u_out = vec4(c.rgb * u_color.rgb * c.a, c.a * (1.0 - u_add));
 }";
 
+/// These came later: an effect that already had a control with that name keeps its own.
+const NEWER: [(&str, &str); 3] = [
+    ("mouse", "uniform vec2 mouse; // where the mouse is, like uv; in the center when it is somewhere else\n"),
+    ("touch", "uniform vec2 touch; // where its event was clicked\n"),
+    ("hour", "uniform float hour; // the local time, from 0 to 24\n"),
+];
+
 /// To start a new one from the editor.
 pub const TEMPLATE: &str = "// My effect. Changes show up right away.
 // Every “uniform” with its comment appears as a control in the editor.
-// Available: time, size, bass, mids, treble, volume, beat, bands[16], since.
+// Available: time, size, bass, mids, treble, volume, beat, bands[16], since, mouse, touch, hour.
 uniform float speed; // 0..3 = 1 Speed
 uniform float waves; // 1..20 = 6 Number of waves
 uniform vec3 tint;   // color = 0.55 0.45 1.0 Color
@@ -63,6 +70,8 @@ pub struct Effect {
     pub source: String,
     pub values: Vec<(String, Vec<f32>)>,
     pub since: f32,
+    /// Where on the wallpaper its event was clicked.
+    pub touch: [f32; 2],
 }
 
 /// Until 0.1.0 the code of an effect was written in Spanish. Those keep working.
@@ -87,6 +96,10 @@ pub fn shader(source: &str, version: &str) -> String {
         for (new, old) in OLD {
             (head, tail) = (head.replace(new, old), tail.replace(new, old));
         }
+    }
+    let own = params(source).unwrap_or_default();
+    for (_, line) in NEWER.iter().filter(|(name, _)| own.iter().all(|p| p.name != *name)) {
+        head = head.replace("#line 1", &format!("{line}#line 1"));
     }
     format!("#version {version}{head}{source}{tail}")
 }
@@ -136,6 +149,12 @@ mod tests {
         }
         assert_eq!((uniform(old, "size"), uniform(old, "bands"), uniform(TEMPLATE, "size")), ("tamano", "bandas", "size"));
         assert!(shader(TEMPLATE, "300 es").contains("float time;"));
+    }
+
+    #[test]
+    fn own_controls_win_over_newer_names() {
+        let code = shader("uniform float hour; // 0..24 = 9 Hour\nvec4 effect(vec2 uv) { return vec4(hour); }", "300 es");
+        assert!(code.matches("uniform float hour;").count() == 1 && code.contains("uniform vec2 mouse;"), "{code}");
     }
 
     #[test]

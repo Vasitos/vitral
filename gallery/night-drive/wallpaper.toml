@@ -1,0 +1,15 @@
+name = "Night drive"
+description = "A car crosses the city on a wet night. Click it and it speeds up."
+size = [1920, 1080]
+
+[[layer]]
+name = "Night"
+type = "effect"
+file = "drive.glsl"
+event = "faster"
+
+[[layer]]
+name = "Click the car: it speeds up"
+type = "button"
+zone = [500, 600, 640, 230]
+emits = "faster"

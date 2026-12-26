@@ -27,15 +27,18 @@ impl Turn {
     }
 
     fn take_in(dir: &Path) -> Result<Self, String> {
-        let file = File::options().create(true).append(true).open(lock(dir)).map_err(|e| format!("{}: {e}", lock(dir).display()))?;
+        let file = File::options().read(true).write(true).create(true).truncate(false).open(lock(dir)).map_err(|e| format!("{}: {e}", lock(dir).display()))?;
         // The panel locks it for an instant when it looks: it is worth trying again.
         for _ in 0..5 {
-            if file.try_lock().is_ok() {
-                let stop = stop_file(dir);
-                let _ = fs::remove_file(&stop);
-                return Ok(Turn { _lock: file, stop });
+            match file.try_lock() {
+                Ok(()) => {
+                    let stop = stop_file(dir);
+                    let _ = fs::remove_file(&stop);
+                    return Ok(Turn { _lock: file, stop });
+                }
+                Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(20)),
+                Err(TryLockError::Error(e)) => return Err(format!("{}: {e}", lock(dir).display())),
             }
-            thread::sleep(Duration::from_millis(20));
         }
         Err(tr!("the wallpaper is already on").into())
     }

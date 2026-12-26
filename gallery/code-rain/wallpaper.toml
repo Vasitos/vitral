@@ -1,0 +1,15 @@
+name = "Code rain"
+description = "Made-up signs rain down the screen, following the music. Click to send a wave."
+size = [1920, 1080]
+
+[[layer]]
+name = "Signs"
+type = "effect"
+file = "code.glsl"
+event = "wave"
+
+[[layer]]
+name = "Click: a wave"
+type = "button"
+zone = [560, 240, 800, 600]
+emits = "wave"

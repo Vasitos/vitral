@@ -21,6 +21,8 @@ For Linux with Wayland and for Windows. Written in Rust to use very little.
 | <img src="docs/gif/comet.gif" alt="A blue horse with stars gallops through a racecourse at night"><br>**Comet, night race.** Trots in silence, gallops with the music and jumps when clicked. | <img src="docs/gif/cyberpunk.gif" alt="A neon sun with the time above it and bars that move with the music"><br>**Cyberpunk night.** The time, the date and bars that follow the music. |
 | <img src="docs/gif/city.gif" alt="Buildings with colored windows in the rain"><br>**City in the rain.** The windows rise like an equalizer. Click the sky for lightning. | <img src="docs/gif/shrine.gif" alt="A red torii in front of the moon, with petals and lanterns on the water"><br>**Shrine of petals.** The lanterns follow the music. Click the torii for a shower of petals. |
 | <img src="docs/gif/jellyfish.gif" alt="Jellyfish glowing at the bottom of the sea"><br>**Jellyfish.** Each one lights up with a part of the music. Click the water to light them all. | <img src="docs/gif/black-hole.gif" alt="A black hole with its disk of light spinning"><br>**Black hole.** The disk glows with the bass. Click the center for a flash. |
+| <img src="docs/gif/koi.gif" alt="Koi fish swim between lily pads"><br>**Koi pond.** The light in the water moves with the bass. Click to feed them. | <img src="docs/gif/valley.gif" alt="A valley with pine trees and a cabin goes through a whole day"><br>**Valley of the hours.** It has the light of your own time of day, with birds in the morning and fireflies at night. |
+| <img src="docs/gif/window.gif" alt="A cat sleeps by a window on a rainy night"><br>**Rainy window.** A lamp, a hot drink and a sleeping cat. Click the cat to wake it up. | <img src="docs/gif/tide.gif" alt="The sun sets over the sea"><br>**Evening tide.** The waves grow with the music. Click the sea and a dolphin jumps. |
 
 And at the top, **Aurora lake**: the aurora grows with the music. Click the sky for shooting stars and the water for ripples.
 
@@ -127,7 +129,7 @@ vec4 effect(vec2 uv) {   // uv goes from 0 to 1; returns color and opacity
 ```
 
 Each `uniform` with that comment (minimum..maximum = value and name) becomes a control in the editor. These are already there:
-`time`, `size`, `bass`, `mids`, `treble`, `volume`, `beat`, `bands[16]` and `since` (seconds since the last signal). An effect
+`time`, `size`, `bass`, `mids`, `treble`, `volume`, `beat`, `bands[16]`, `since` (seconds since the last signal), `touch` (where it was clicked), `mouse` and `hour`. An effect
 cannot read files or run programs, but a badly made one can load the graphics card: use only pieces from people you trust.
 
 ## Use it from the terminal

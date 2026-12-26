@@ -1,0 +1,15 @@
+name = "Adrift"
+description = "An astronaut floats over a planet. Click and they wave at you."
+size = [1920, 1080]
+
+[[layer]]
+name = "Space"
+type = "effect"
+file = "astronaut.glsl"
+event = "wave"
+
+[[layer]]
+name = "Click the astronaut: they wave"
+type = "button"
+zone = [560, 260, 560, 560]
+emits = "wave"

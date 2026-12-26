@@ -1,0 +1,14 @@
+name = "Rainy window"
+size = [1920, 1080]
+
+[[layer]]
+name = "Window"
+type = "effect"
+file = "window.glsl"
+event = "wake"
+
+[[layer]]
+name = "Click the cat: it wakes up"
+type = "button"
+zone = [1040, 740, 460, 190]
+emits = "wake"

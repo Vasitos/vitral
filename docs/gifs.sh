@@ -19,4 +19,14 @@ gif() {
 # Three at a time, so the computer stays usable.
 gif lake music 2 800 & gif comet energy 2 480 & gif cyberpunk music 2 480 & wait
 gif city music 2 480 & gif shrine music 2 480 & gif jellyfish music 2 480 & wait
-gif black-hole music 2 480
+gif black-hole music 2 480 & gif koi rest 2 480 & gif tide rest 2 480 & wait
+gif window rest 2 480
+# The valley goes through a whole day.
+for n in $(seq 0 59); do
+  cp -r wallpapers/valley "$tmp/valley"
+  sed -i "s/^event/settings = { moment = $(echo "scale=2; (5 + $n * 0.4) % 24" | bc) }\nevent/" "$tmp/valley/wallpaper.toml"
+  target/release/vitral snapshot "$tmp/valley" "$tmp/day$(printf %02d "$n").png" rest 3
+  rm -r "$tmp/valley"
+done
+ffmpeg -nostdin -v error -y -framerate 12 -i "$tmp/day%02d.png" -vf \
+  "scale=480:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=160[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" docs/gif/valley.gif

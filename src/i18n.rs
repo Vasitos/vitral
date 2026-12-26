@@ -74,6 +74,12 @@ pub fn date(format: &str) -> String {
     date_at(format, chrono::Local::now(), *NAMES)
 }
 
+/// The local time, from 0 to 24.
+pub fn hour() -> f32 {
+    use chrono::Timelike;
+    chrono::Local::now().num_seconds_from_midnight() as f32 / 3600.
+}
+
 fn date_at(format: &str, at: chrono::DateTime<chrono::Local>, names: chrono::Locale) -> String {
     let mut out = String::new();
     match write!(out, "{}", at.format_localized(format, names)) {
@@ -161,22 +167,24 @@ mod tests {
                 }
             }
         }
-        // What comes with Vitral.
+        // What comes with Vitral. What people send to the gallery can stay without translation.
         let (mut manifests, mut effects) = (Vec::new(), Vec::new());
-        for dir in ["wallpapers", "pieces"] {
+        for dir in ["wallpapers", "pieces", "gallery"] {
             files(&root.join(dir), "toml", &mut manifests);
             files(&root.join(dir), "glsl", &mut effects);
         }
         assert!(manifests.len() > 20 && effects.len() > 10);
         for f in manifests {
-            let t: Table = toml::from_str(&fs::read_to_string(f).unwrap()).unwrap();
+            let t: Table = toml::from_str(&fs::read_to_string(&f).unwrap()).unwrap();
             let layers = t["layer"].as_array().unwrap().iter().filter_map(Value::as_table);
             let clocks = layers.clone().filter(|l| l.contains_key("clock")).filter_map(|l| l.get("text")).filter(|t| t.as_str().unwrap().contains("%A"));
             let texts = layers.filter_map(|l| l.get("name")).chain(t.get("name")).chain(t.get("description")).chain(clocks);
-            needed.extend(texts.map(|v| v.as_str().unwrap().to_string()));
+            let into = if f.starts_with(root.join("gallery")) { &mut known } else { &mut needed };
+            into.extend(texts.map(|v| v.as_str().unwrap().to_string()));
         }
         for f in effects {
-            needed.extend(crate::effect::params(&fs::read_to_string(f).unwrap()).unwrap().into_iter().map(|p| p.label));
+            let into = if f.starts_with(root.join("gallery")) { &mut known } else { &mut needed };
+            into.extend(crate::effect::params(&fs::read_to_string(&f).unwrap()).unwrap().into_iter().map(|p| p.label));
         }
         known.extend(needed.iter().cloned());
         let holes = |s: &str| (0..9).filter(|n| s.contains(&format!("{{{n}}}"))).collect::<Vec<_>>();

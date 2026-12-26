@@ -1,0 +1,15 @@
+name = "Silk"
+description = "Folds of color that never repeat. Change the four colors in the editor to make it yours."
+size = [1920, 1080]
+
+[[layer]]
+name = "Silk"
+type = "effect"
+file = "silk.glsl"
+event = "touch"
+
+[[layer]]
+name = "Click: a ripple in the cloth"
+type = "button"
+zone = [560, 240, 800, 600]
+emits = "touch"

@@ -1,0 +1,14 @@
+name = "Koi pond"
+size = [1920, 1080]
+
+[[layer]]
+name = "Pond"
+type = "effect"
+file = "koi.glsl"
+event = "food"
+
+[[layer]]
+name = "Click the water: feed the koi"
+type = "button"
+zone = [420, 200, 1080, 680]
+emits = "food"

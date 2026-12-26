@@ -40,7 +40,7 @@ Screenshot 'panel' | Out-Null
 if ($panel.HasExited) { throw 'The panel closed by itself' }
 Get-Content "$env:TEMP/vitral.status"
 if (-not (Get-Process vitral -ErrorAction SilentlyContinue)) { throw 'The wallpaper is not on' }
-foreach ($c in @(@('wallpapers', 7), @('pieces', 14))) {
+foreach ($c in @(@('wallpapers', 11), @('pieces', 14))) {
   $n = (Get-ChildItem "$env:APPDATA/vitral/$($c[0])").Count
   if ($n -ne $c[1]) { throw "$n $($c[0]) were copied, and there are $($c[1])" }
 }
@@ -98,7 +98,7 @@ if (Test-Path "$app/vitral.exe") { throw 'The .exe left the program behind' }
 $msi = (Resolve-Path vitral-windows-x86_64.msi).Path
 Run msiexec "/i `"$msi`" /qn /l*v msi.log"
 $app = "$env:ProgramFiles/Vitral"
-if ((& $app/vitral.exe list).Count -ne 7) { throw 'The .msi did not bring the wallpapers' }
+if ((& $app/vitral.exe list).Count -ne 11) { throw 'The .msi did not bring the wallpapers' }
 if (-not (Test-Path "$env:ProgramData/Microsoft/Windows/Start Menu/Programs/Vitral.lnk")) { throw 'The .msi is not in the Start menu' }
 Copy-Item mesa/x64/opengl32.dll, mesa/x64/libgallium_wgl.dll $app
 Run "$app/vitral-panel.exe" '--background'
