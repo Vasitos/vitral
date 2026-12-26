@@ -6,7 +6,8 @@ use vitral::{
     share,
     config::{Config, is_path, wallpaper_dir, list},
     import::{self, Cut},
-    bundled, i18n, legacy, platform::{Os, Screen}, scene, tr,
+    online,
+    bundled, i18n, legacy, platform::{Os, Processes, Screen}, scene, tr,
 };
 
 const HELP: &str = "\
@@ -17,6 +18,8 @@ vitral: animated and interactive wallpapers
   vitral use <wallpaper>                 changes the wallpaper (also the one on screen)
   vitral use <wallpaper> <monitor>       only on that monitor, like DP-2
   vitral add <file>                      installs a .vitral, or makes a wallpaper from an image or a GIF
+  vitral gallery                         wallpapers other people share, to install with `get`
+  vitral get <wallpaper>                 installs one from the gallery
   vitral share <wallpaper> <file>        saves the wallpaper in a single .vitral file
   vitral import <gif|folder of svg> <tpz> [--remove-background | --remove-holes]
                                          prepares an animation; removes the white background
@@ -73,6 +76,11 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         ["add", file] => install::run(file.as_ref()).map(|id| println!("{id}")),
+        ["gallery"] => online::gallery().map(|all| all.iter().for_each(|e| println!("{}: {}", e.id, i18n::tr(&e.description)))),
+        ["get", id] => {
+            Os::limit_memory(install::MEMORY)?;
+            online::get(id).map(|id| println!("{id}"))
+        }
         ["share", wallpaper, out] => {
             let out = Path::new(out).with_extension(share::EXTENSION);
             if out.exists() {

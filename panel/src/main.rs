@@ -22,7 +22,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vitral::{config::{Change, Status, Config, wallpapers, list}, i18n, tr};
+use vitral::{config::{Change, Status, Config, wallpapers, list}, i18n, online::{self, Entry}, tr};
 use theme::{Theme, strong};
 use preview::Preview;
 
@@ -46,6 +46,9 @@ const DETAIL: [(u32, &str, &str); 3] = [
 enum Event {
     State(Result<State, String>),
     Mini(String, Result<image::RgbaImage, String>),
+    Gallery(Result<Vec<Entry>, String>),
+    /// There is a newer version to download.
+    Newer(String),
     /// Finished adding: the name of its folder, or nothing if canceled.
     Added(Result<Option<String>, String>),
     /// A wallpaper ready to edit.
@@ -59,6 +62,7 @@ enum Event {
 #[derive(PartialEq, Clone, Copy)]
 enum Page {
     Wallpapers,
+    Gallery,
     Change,
     Performance,
     Settings,
@@ -80,6 +84,12 @@ struct Panel {
     notice: Status,
     cpu: Option<f32>,
     measured: Option<(Instant, u64)>,
+    /// Nothing until its page is opened.
+    gallery: Option<Result<Vec<Entry>, String>>,
+    looking: bool,
+    /// The one being downloaded.
+    getting: String,
+    newer: Option<String>,
     adding: bool,
     opening: bool,
     sharing: bool,
@@ -117,6 +127,10 @@ impl Panel {
             notice: Status::default(),
             cpu: None,
             measured: None,
+            gallery: None,
+            looking: false,
+            getting: String::new(),
+            newer: None,
             adding: false,
             opening: false,
             sharing: false,
@@ -143,6 +157,15 @@ impl Panel {
                 thread::sleep(EVERY);
             }
         });
+        if self.config.updates {
+            let (tx, ctx) = (self.sender.clone(), self.ctx.clone());
+            thread::spawn(move || {
+                if let Some(new) = online::newer() {
+                    let _ = tx.send(Event::Newer(new));
+                    ctx.request_repaint();
+                }
+            });
+        }
         self
     }
 
@@ -169,6 +192,23 @@ impl Panel {
             for id in new {
                 let img = system::thumbnail(&wallpapers().join(&id), &id, &[]);
                 let _ = tx.send(Event::Mini(id, img));
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    /// Asks what is in the gallery, and then for its pictures one by one.
+    fn look_at_gallery(&mut self) {
+        self.looking = true;
+        let (tx, ctx) = (self.sender.clone(), self.ctx.clone());
+        thread::spawn(move || {
+            let all = online::gallery();
+            let entries = all.clone().unwrap_or_default();
+            let _ = tx.send(Event::Gallery(all));
+            ctx.request_repaint();
+            for e in entries {
+                let img = online::preview(&e).and_then(|jpg| image::load_from_memory(&jpg).map_err(|e| e.to_string()));
+                let _ = tx.send(Event::Mini(in_gallery(&e.id), img.map(|i| i.thumbnail(640, 640).into_rgba8())));
                 ctx.request_repaint();
             }
         });
@@ -237,8 +277,11 @@ impl Panel {
                     self.thumbs.insert(id, Some(tex));
                 }
                 Event::Mini(id, Err(e)) => eprintln!("vitral-panel: {id}: {e}"),
+                Event::Gallery(all) => (self.looking, self.gallery) = (false, Some(all)),
+                Event::Newer(version) => self.newer = Some(version),
                 Event::Added(result) => {
                     self.adding = false;
+                    self.getting.clear();
                     match result {
                         Ok(Some(id)) => {
                             self.reload();
@@ -292,6 +335,7 @@ impl Panel {
         ui.spacing_mut().item_spacing.y = 4.;
         for (page, icon, title) in [
             (Page::Wallpapers, glyph::IMAGES, tr!("Wallpapers")),
+            (Page::Gallery, glyph::STOREFRONT, tr!("Gallery")),
             (Page::Change, glyph::CLOCK_CLOCKWISE, tr!("Automatic")),
             (Page::Performance, glyph::GAUGE, tr!("Performance")),
             (Page::Settings, glyph::SLIDERS_HORIZONTAL, tr!("Settings")),
@@ -364,26 +408,109 @@ impl Panel {
         ui.add_space(14.);
         self.monitor_tabs(ui);
         if self.wallpapers.is_empty() {
-            self.theme.card(ui, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(30.);
-                    ui.label(RichText::new(glyph::IMAGE).size(40.).color(self.theme.muted));
-                    ui.label(strong(tr!("No wallpapers yet"), 17.));
-                    self.theme.note(ui, tr!("Use “Create” to build one, or open one someone shared with you."));
-                    ui.add_space(30.);
-                });
-            });
+            self.empty(ui, glyph::IMAGE, tr!("No wallpapers yet"), tr!("Use “Create” to build one, or open one someone shared with you."));
             return;
         }
-        let gap = 16.;
-        let width = ui.available_width();
-        let columns = ((width + gap) / (250. + gap)).floor().max(1.);
-        let size = vec2(((width + gap) / columns - gap).min(380.), 0.);
-        ui.spacing_mut().item_spacing = vec2(gap, gap);
+        let (columns, width) = grid(ui);
         let all = self.wallpapers.clone();
         let showing: Vec<_> = self.shown_on().iter().map(|m| self.config.wallpaper_on(m)).collect();
-        for row in all.chunks(columns as usize) {
-            ui.horizontal(|ui| row.iter().for_each(|(id, name)| self.wallpaper(ui, size.x, id, name, showing.contains(id))));
+        for row in all.chunks(columns) {
+            ui.horizontal(|ui| row.iter().for_each(|(id, name)| self.wallpaper(ui, width, id, name, showing.contains(id))));
+        }
+    }
+
+    fn empty(&self, ui: &mut Ui, icon: &str, title: &str, note: &str) {
+        self.theme.card(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space(30.);
+                ui.label(RichText::new(icon).size(40.).color(self.theme.muted));
+                ui.label(strong(title, 17.));
+                self.theme.note(ui, note);
+                ui.add_space(30.);
+            });
+        });
+    }
+
+    fn gallery(&mut self, ui: &mut Ui) {
+        self.title(ui, tr!("Gallery"), tr!("Wallpapers people share. They are checked before they get here."));
+        ui.add_space(6.);
+        ui.hyperlink_to(tr!("How to send yours"), format!("{}/tree/main/gallery", online::HOME));
+        ui.add_space(14.);
+        if self.gallery.is_none() && !self.looking {
+            self.look_at_gallery();
+        }
+        match self.gallery.clone() {
+            None => {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().size(18.).color(self.theme.accent));
+                    self.theme.note(ui, tr!("Looking for wallpapers…"));
+                });
+            }
+            Some(Err(e)) => {
+                self.empty(ui, glyph::CLOUD_SLASH, tr!("The gallery could not be opened"), &e);
+                ui.add_space(10.);
+                if ui.button(tr!("Try again")).clicked() {
+                    self.gallery = None;
+                }
+            }
+            Some(Ok(all)) => {
+                let (columns, width) = grid(ui);
+                for row in all.chunks(columns) {
+                    ui.horizontal(|ui| row.iter().for_each(|e| self.offer(ui, width, e)));
+                }
+            }
+        }
+    }
+
+    /// A wallpaper of the gallery.
+    fn offer(&mut self, ui: &mut Ui, width: f32, e: &Entry) {
+        let t = self.theme;
+        let picture = width * 9. / 16.;
+        let (rect, _) = ui.allocate_exact_size(vec2(width, picture + 158.), Sense::hover());
+        ui.painter().rect_filled(rect, CornerRadius::same(12), t.card);
+        self.picture(ui, &in_gallery(&e.id), Rect::from_min_size(rect.min, vec2(width, picture)));
+        ui.painter().rect_stroke(rect, CornerRadius::same(12), Stroke::new(1., t.border), StrokeKind::Inside);
+
+        let inside = Rect::from_min_max(pos2(rect.left() + 14., rect.top() + picture + 10.), rect.max - vec2(14., 12.));
+        let mut foot = ui.new_child(egui::UiBuilder::new().max_rect(inside).layout(Layout::top_down(Align::LEFT)));
+        foot.spacing_mut().item_spacing = vec2(8., 3.);
+        let name = i18n::tr(&e.name);
+        foot.add(egui::Label::new(strong(name, 15.)).truncate());
+        let text = RichText::new(i18n::tr(&e.description)).size(13.5).color(t.muted);
+        foot.allocate_ui(vec2(inside.width(), 56.), |ui| ui.add(egui::Label::new(text).wrap()));
+        let mut last = foot.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(inside.left(), inside.bottom() - 34.), inside.max)).layout(Layout::right_to_left(Align::Center)));
+        let mine = self.wallpapers.iter().any(|w| w.0 == e.id);
+        if self.getting == e.id {
+            last.add(egui::Spinner::new().size(18.).color(t.accent));
+        } else if mine && self.shown_on().iter().any(|m| self.config.wallpaper_on(m) == e.id) {
+            last.label(RichText::new(format!("{} {}", glyph::CHECK_CIRCLE, tr!("In use"))).size(13.5).color(t.accent_text));
+        } else {
+            let text = if mine { editor::with_icon(glyph::CHECK, tr!("Use")) } else { editor::with_icon(glyph::DOWNLOAD_SIMPLE, tr!("Add")) };
+            let r = last.add_enabled(self.free(), egui::Button::new(text).min_size(vec2(0., 34.)));
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {name}", if mine { tr!("Use") } else { tr!("Add") })));
+            if r.clicked() && mine {
+                self.apply(e.id.clone());
+                self.say(tr!("Now showing “{0}”", name));
+            } else if r.clicked() {
+                (self.adding, self.getting) = (true, e.id.clone());
+                let id = e.id.clone();
+                self.in_background(move || Event::Added(system::get(&id).map(Some)));
+            }
+        }
+        let who = format!("{} · {}", e.author, e.license);
+        last.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(RichText::new(who).size(12.5).color(t.muted)).truncate()));
+    }
+
+    /// The top of the card of a wallpaper.
+    fn picture(&self, ui: &Ui, key: &str, top: Rect) {
+        let t = self.theme;
+        let round = CornerRadius { nw: 12, ne: 12, sw: 0, se: 0 };
+        match self.thumbs.get(key) {
+            Some(Some(tex)) => egui::Image::new(tex).corner_radius(round).paint_at(ui, top),
+            _ => {
+                ui.painter().rect_filled(top, round, theme::mix(t.card, t.text, 0.08));
+                ui.painter().text(top.center(), egui::Align2::CENTER_CENTER, glyph::IMAGE, egui::FontId::proportional(32.), t.muted);
+            }
         }
     }
 
@@ -436,14 +563,7 @@ impl Panel {
         let hot = r.hovered() || r.has_focus();
         ui.painter().rect_filled(rect, CornerRadius::same(12), theme::mix(t.card, t.text, if hot { 0.07 } else { 0. }));
         let top = Rect::from_min_size(rect.min, vec2(width, picture));
-        let round = CornerRadius { nw: 12, ne: 12, sw: 0, se: 0 };
-        match self.thumbs.get(id) {
-            Some(Some(tex)) => egui::Image::new(tex).corner_radius(round).paint_at(ui, top),
-            _ => {
-                ui.painter().rect_filled(top, round, theme::mix(t.card, t.text, 0.08));
-                ui.painter().text(top.center(), egui::Align2::CENTER_CENTER, glyph::IMAGE, egui::FontId::proportional(32.), t.muted);
-            }
-        }
+        self.picture(ui, id, top);
         let line = Stroke::new(if on { 2. } else { 1. }, if on { t.accent } else if hot { t.muted } else { t.border });
         ui.painter().rect_stroke(rect, CornerRadius::same(12), line, StrokeKind::Inside);
         t.focus_ring(ui, &r, rect, 12);
@@ -589,6 +709,8 @@ impl Panel {
                 self.state.at_login = on;
                 self.service(if on { Order::Enable } else { Order::Disable });
             }
+            ui.separator();
+            t.toggle_row(ui, tr!("Tell me about new versions"), tr!("Asks GitHub once a day, when you open this window."), &mut self.config.updates);
         });
     }
 
@@ -609,6 +731,15 @@ impl Panel {
                     vitral::spawn(&mut std::process::Command::new(new));
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
+            });
+            ui.add_space(12.);
+        }
+        if let Some(new) = self.newer.clone().filter(|_| self.fresh.is_none() && self.config.updates) {
+            t.card(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(strong(tr!("Vitral {0} is out", new), 15.));
+                    ui.hyperlink_to(tr!("See what is new"), format!("{}/releases/latest", online::HOME));
+                });
             });
             ui.add_space(12.);
         }
@@ -732,6 +863,7 @@ impl Panel {
                     }
                     match self.page {
                         Page::Wallpapers => self.wallpapers(ui),
+                        Page::Gallery => self.gallery(ui),
                         Page::Change => {
                             self.title(ui, tr!("Automatic"), tr!("The wallpaper can change by itself."));
                             ui.add_space(14.);
@@ -758,6 +890,20 @@ impl Panel {
             }
         }
     }
+}
+
+/// What the picture of a wallpaper of the gallery is stored as: someone could have another with the same name.
+fn in_gallery(id: &str) -> String {
+    format!("gallery/{id}")
+}
+
+/// How many cards fit side by side, and how wide they are.
+fn grid(ui: &mut Ui) -> (usize, f32) {
+    let gap = 16.;
+    let width = ui.available_width();
+    let columns = ((width + gap) / (250. + gap)).floor().max(1.);
+    ui.spacing_mut().item_spacing = vec2(gap, gap);
+    (columns as usize, ((width + gap) / columns - gap).min(380.))
 }
 
 fn percent(v: u32) -> String {
@@ -872,7 +1018,7 @@ mod tests {
     fn panel_overflows() -> Vec<String> {
         let ctx = egui::Context::default();
         let mut bad = Vec::new();
-        for page in [Page::Wallpapers, Page::Change, Page::Performance, Page::Settings] {
+        for page in [Page::Wallpapers, Page::Gallery, Page::Change, Page::Performance, Page::Settings] {
             for case in 0..6 {
                 for width in [640., 700., 780., 900., 1000., 1280., 1920.] {
                     let mut p = Panel::new(&ctx);
@@ -885,6 +1031,12 @@ mod tests {
                     if case > 2 {
                         p.monitor = Some("HDMI-A-1".into());
                         p.config.monitor_wallpapers.insert("HDMI-A-1".into(), "a".into());
+                    }
+                    p.newer = Some("0.10.12".into());
+                    let entry = |id: &str, name: &str| Entry { id: id.into(), name: name.into(), description: LONG.into(), author: UNBROKEN.into(), license: "CC BY-SA 4.0".into(), files: vec![] };
+                    p.gallery = Some(if case == 4 { Err(format!("curl: {UNBROKEN} {LONG}")) } else { Ok(vec![entry("lake", "Adrift"), entry("a", LONG), entry("z", UNBROKEN)]) });
+                    if case == 2 {
+                        p.getting = "z".into();
                     }
                     p.cpu = Some(100.4);
                     p.notice = Status { cpu: Some(100), gpu: (case != 2).then_some(100), pause: [None, None, Some("cpu"), Some("gpu"), Some("game"), None][case].map(Into::into), pid: 1 };

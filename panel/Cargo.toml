@@ -7,7 +7,7 @@ license = "GPL-3.0-only"
 [dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "wayland", "accesskit", "default_fonts"] }
 egui-phosphor = "0.15.0"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 vitral = { path = ".." }
 toml = "1.2.3"
 

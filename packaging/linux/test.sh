@@ -29,7 +29,7 @@ for p in /usr/lib/vitral/engine /usr/bin/vitral-panel; do
   if ldd "$p" | grep 'not found'; then exit 1; fi
 done
 for l in libEGL.so.1 libwayland-client.so.0 libwayland-egl.so.1 libxkbcommon.so.0; do ldconfig -p | grep -q "$l"; done
-for c in pw-record fc-match gio xdg-open; do command -v "$c"; done
+for c in pw-record fc-match gio xdg-open curl; do command -v "$c"; done
 test -s /usr/lib/systemd/user/vitral.service
 $desktop > /dev/null
 

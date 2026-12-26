@@ -28,6 +28,11 @@ pub fn add(file: &str) -> Result<String, String> {
     run(&engine().to_string_lossy(), &["add", file]).map_err(much)
 }
 
+/// Installs a wallpaper of the gallery.
+pub fn get(id: &str) -> Result<String, String> {
+    run(&engine().to_string_lossy(), &["get", id])
+}
+
 pub const IMAGES: &str = "*.png *.jpg *.jpeg *.webp *.gif *.svg *.tpz *.strip *.tira";
 
 /// Asks where and saves the wallpaper in a single file. Returns the name it ended up with.

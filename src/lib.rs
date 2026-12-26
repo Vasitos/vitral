@@ -15,6 +15,7 @@ pub mod effect;
 #[allow(unsafe_code)] // OpenGL has no other way.
 pub mod gfx;
 pub mod import;
+pub mod online;
 pub mod platform;
 pub mod bundled;
 pub mod scene;

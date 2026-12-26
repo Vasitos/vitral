@@ -1,0 +1,33 @@
+# The wallpapers of the gallery. README.md, in this folder, says how to add yours.
+
+[[wallpaper]]
+id = "astronaut"
+name = "Adrift"
+description = "An astronaut floats over a planet. Click and they wave at you."
+author = "Vitral"
+license = "CC BY-SA 4.0"
+files = ["astronaut.glsl"]
+
+[[wallpaper]]
+id = "code-rain"
+name = "Code rain"
+description = "Made-up signs rain down the screen, following the music. Click to send a wave."
+author = "Vitral"
+license = "CC BY-SA 4.0"
+files = ["code.glsl"]
+
+[[wallpaper]]
+id = "night-drive"
+name = "Night drive"
+description = "A car crosses the city on a wet night. Click it and it speeds up."
+author = "Vitral"
+license = "CC BY-SA 4.0"
+files = ["drive.glsl"]
+
+[[wallpaper]]
+id = "silk"
+name = "Silk"
+description = "Folds of color that never repeat. Change the four colors in the editor to make it yours."
+author = "Vitral"
+license = "CC BY-SA 4.0"
+files = ["silk.glsl"]

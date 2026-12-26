@@ -45,6 +45,8 @@ pub struct Config {
     /// Monitors with a wallpaper of their own, which never changes by itself.
     pub monitor_wallpapers: BTreeMap<String, String>,
     pub schedule: Vec<Slot>,
+    /// The panel asks GitHub, once a day, whether there is a new version.
+    pub updates: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -95,6 +97,7 @@ impl Default for Config {
             playlist: Vec::new(),
             monitor_wallpapers: BTreeMap::new(),
             schedule: Vec::new(),
+            updates: true,
         }
     }
 }

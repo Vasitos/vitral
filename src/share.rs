@@ -49,6 +49,12 @@ pub fn stays_inside(name: &str) -> Result<(), String> {
     if ok { Ok(()) } else { Err(tr!("“{0}” points outside its folder", name)) }
 }
 
+/// Whether a file with that path can be part of someone else's wallpaper.
+pub(crate) fn acceptable(name: &str) -> Result<(), String> {
+    stays_inside(name)?;
+    if allowed(Path::new(name)) { Ok(()) } else { Err(tr!("that wallpaper contains something it should not: “{0}”", name)) }
+}
+
 fn allowed(path: &Path) -> bool {
     [MANIFEST, OLD_MANIFEST].iter().any(|m| path == Path::new(m)) || path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["glsl", "png", "svg", "tpz", "strip", "tira"].contains(&e))
 }
@@ -79,12 +85,23 @@ fn gather(dir: &Path, name: PathBuf, all: &mut BTreeMap<PathBuf, PathBuf>) -> Re
     Ok(())
 }
 
-/// Saves the wallpaper in `dir` to `out`: only what it uses, not whatever else is in its folder.
-pub fn save(dir: &Path, out: &Path) -> Result<(), String> {
+/// Everything the wallpaper in `dir` uses, not whatever else is in its folder.
+fn everything(dir: &Path) -> Result<BTreeMap<PathBuf, PathBuf>, String> {
     let mut all = BTreeMap::new();
     for name in used_files(dir)?.into_iter().chain([manifest_file(dir).file_name().unwrap_or_default().to_string_lossy().into_owned()]) {
         gather(dir, name.into(), &mut all)?;
     }
+    Ok(all)
+}
+
+#[cfg(test)]
+pub(crate) fn contents(dir: &Path) -> Result<Vec<String>, String> {
+    Ok(everything(dir)?.into_keys().map(|p| p.to_string_lossy().replace('\\', "/")).collect())
+}
+
+/// Saves the wallpaper in `dir` to `out`.
+pub fn save(dir: &Path, out: &Path) -> Result<(), String> {
+    let all = everything(dir)?;
     let temp = out.with_extension("vitral.part");
     let write = || -> io::Result<()> {
         let mut tar = tar::Builder::new(GzEncoder::new(File::create(&temp)?, Compression::default()));
@@ -107,10 +124,15 @@ pub fn save(dir: &Path, out: &Path) -> Result<(), String> {
 
 /// Installs the wallpaper inside `file`. Returns the name of its folder.
 pub fn open(file: &Path) -> Result<String, String> {
+    receive(None, |dir| extract(file, dir))
+}
+
+/// `fill` puts a wallpaper in a hidden folder and says its name; it is only installed if all of it went well.
+pub(crate) fn receive(id: Option<&str>, fill: impl FnOnce(&Path) -> Result<String, String>) -> Result<String, String> {
     let temp = wallpapers().join(free_name(&wallpapers(), &format!(".received-{}", std::process::id()), ""));
     fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
-    let done = extract(file, &temp).and_then(|name| {
-        let id = free_name(&wallpapers(), &slug(&name), "");
+    let done = fill(&temp).and_then(|name| {
+        let id = free_name(&wallpapers(), &id.map_or_else(|| slug(&name), Into::into), "");
         fs::rename(&temp, wallpapers().join(&id)).map_err(|e| e.to_string())?;
         Ok(id)
     });
@@ -128,8 +150,8 @@ fn extract(file: &Path, dir: &Path) -> Result<String, String> {
         if n >= MAX_FILES {
             return Err(tr!("that wallpaper has too many files").into());
         }
-        stays_inside(&name.to_string_lossy())?;
-        if !entry.header().entry_type().is_file() || !allowed(&name) {
+        acceptable(&name.to_string_lossy())?;
+        if !entry.header().entry_type().is_file() {
             return Err(tr!("that wallpaper contains something it should not: “{0}”", name.display()));
         }
         let to = dir.join(&name);
@@ -140,6 +162,11 @@ fn extract(file: &Path, dir: &Path) -> Result<String, String> {
             return Err(tr!("that file is incomplete or too big").into());
         }
     }
+    check(dir)
+}
+
+/// Makes sure someone else's wallpaper works and names nothing outside. Returns its name.
+pub(crate) fn check(dir: &Path) -> Result<String, String> {
     used_files(dir)?;
     Ok(Scene::load(dir)?.name)
 }

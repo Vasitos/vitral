@@ -55,7 +55,7 @@ It works on Wayland with KDE Plasma, Hyprland, Sway and others that have `wlr-la
 Then open **Vitral** from the menu: the first time, the wallpaper turns on by itself. To have it start with your session, turn
 that on in **Settings** (`install.sh` already does).
 
-Vitral uses systemd, PipeWire (`pw-record`), `playerctl`, `gio`, and `kdialog` or `zenity` to choose files. `install.sh` installs
+Vitral uses systemd, PipeWire (`pw-record`), `playerctl`, `gio`, `curl`, and `kdialog` or `zenity` to choose files. `install.sh` installs
 only for your user, and `install.sh --uninstall` removes it: do that before changing to a package, or your user's copy will keep running.
 
 Updating replaces the wallpapers and pieces that come with Vitral, never yours, even if they have the same name.
@@ -71,9 +71,11 @@ English, Spanish, Portuguese, French and German. Vitral uses the one of your sys
 Look for **Vitral** in the application menu, or open `vitral-panel`:
 
 - **Wallpapers:** change it with one click, create, edit and share, or remove one (it goes to the trash).
+- **Gallery:** wallpapers other people share, installed with one click. [Send yours](gallery/README.md).
 - **Performance:** live usage, smoothness (15, 30 or 60 frames), brightness, and when to pause: while gaming, or when the
   processor or the graphics card go over the limit you choose.
-- **Settings:** language, music, clicks, icons, monitors and starting with the session.
+- **Settings:** language, music, clicks, icons, monitors, starting with the session, and the notice of new versions: once a day,
+  when the panel opens, it asks GitHub which one is the latest.
 
 The panel is a separate program: once closed it uses nothing, and the wallpaper stays the same.
 

@@ -176,7 +176,7 @@ mod tests {
         assert!(manifests.len() > 20 && effects.len() > 10);
         for f in manifests {
             let t: Table = toml::from_str(&fs::read_to_string(&f).unwrap()).unwrap();
-            let layers = t["layer"].as_array().unwrap().iter().filter_map(Value::as_table);
+            let layers = t.get("layer").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_table);
             let clocks = layers.clone().filter(|l| l.contains_key("clock")).filter_map(|l| l.get("text")).filter(|t| t.as_str().unwrap().contains("%A"));
             let texts = layers.filter_map(|l| l.get("name")).chain(t.get("name")).chain(t.get("description")).chain(clocks);
             let into = if f.starts_with(root.join("gallery")) { &mut known } else { &mut needed };

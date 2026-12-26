@@ -55,6 +55,8 @@ for ($x = 10; $x -lt $before.Width; $x += 40) { for ($y = 10; $y -lt $before.Hei
 "$points points of the desktop changed"
 
 # Another wallpaper with the engine on, and a click in the middle of the desktop.
+$env:VITRAL_GALLERY = 'file:///' + ((Resolve-Path gallery).Path -replace '\\', '/')
+if ((& $app/vitral.exe get silk) -ne 'silk') { throw 'The gallery does not install' }
 & $app/vitral.exe use black-hole
 Start-Sleep 6
 Add-Type -Name Mouse -Namespace Test -MemberDefinition '
@@ -98,7 +100,7 @@ if (Test-Path "$app/vitral.exe") { throw 'The .exe left the program behind' }
 $msi = (Resolve-Path vitral-windows-x86_64.msi).Path
 Run msiexec "/i `"$msi`" /qn /l*v msi.log"
 $app = "$env:ProgramFiles/Vitral"
-if ((& $app/vitral.exe list).Count -ne 11) { throw 'The .msi did not bring the wallpapers' }
+if ((& $app/vitral.exe list).Count -ne 12) { throw 'The .msi did not bring the wallpapers' }
 if (-not (Test-Path "$env:ProgramData/Microsoft/Windows/Start Menu/Programs/Vitral.lnk")) { throw 'The .msi is not in the Start menu' }
 Copy-Item mesa/x64/opengl32.dll, mesa/x64/libgallium_wgl.dll $app
 Run "$app/vitral-panel.exe" '--background'

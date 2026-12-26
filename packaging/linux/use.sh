@@ -18,6 +18,11 @@ export WAYLAND_DISPLAY
 
 test "$(vitral list | wc -l)" = 11
 test "$(find "$HOME/.local/share/vitral/pieces" -mindepth 1 -maxdepth 1 | wc -l)" = 14
+# The gallery of this same version, from the disk.
+VITRAL_GALLERY="file://$PWD/gallery"
+export VITRAL_GALLERY
+for w in $(vitral gallery | cut -d: -f1); do vitral get "$w"; done
+test "$(vitral list | wc -l)" = $((11 + $(grep -c '^id = ' gallery/index.toml)))
 for w in $(vitral list); do vitral snapshot "$w" "$HOME/$w.png" music 1; done
 
 # The wallpaper on the desktop, and the panel on top.

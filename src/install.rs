@@ -10,7 +10,7 @@ use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
 use std::{fs, path::Path};
 
 /// The same amount the engine may use: if it is not enough for this process, the wallpaper never gets installed.
-const MEMORY: u64 = 512 << 20;
+pub const MEMORY: u64 = 512 << 20;
 
 pub fn run(file: &Path) -> Result<String, String> {
     if file.extension().is_some_and(|e| e.eq_ignore_ascii_case(share::EXTENSION)) {
