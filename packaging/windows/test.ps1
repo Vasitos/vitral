@@ -69,37 +69,57 @@ Start-Sleep -Milliseconds 80
 Start-Sleep 2
 Screenshot 'change' | Out-Null
 
-# The icon next to the clock brings back the minimized panel, and opens it if it was closed. The message is what Windows sends on a click.
+# The icon next to the clock brings back the minimized panel, and opens it if it was closed.
 Add-Type -Name Win -Namespace Test -MemberDefinition '
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string kind, string title);
   [DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b);
   [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr w);
-  [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);'
+  [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+  [StructLayout(LayoutKind.Sequential)] public struct Id { public uint size; public System.IntPtr window; public uint id; public System.Guid guid; }
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int left, top, right, bottom; }
+  [DllImport("shell32.dll")] public static extern int Shell_NotifyIconGetRect(ref Id id, out Rect place);'
 function Press($keys) {
   $keys | ForEach-Object { [Test.Win]::keybd_event($_, 0, 0, [UIntPtr]::Zero) }
   $keys | ForEach-Object { [Test.Win]::keybd_event($_, 0, 2, [UIntPtr]::Zero) }
   Start-Sleep 1
 }
 # Windows keeps the new icons behind an arrow: Windows+B goes there and Enter opens it.
-Press 0x5B, 0x42
-Press 0x0D
-Screenshot 'icon' | Out-Null
-Press 0x1B
-function Click-Icon {
+function Click-Icon($name) {
   $icon = [Test.Win]::FindWindow('tray_icon_app', [NullString]::Value)
   if ($icon -eq [IntPtr]::Zero) { throw 'There is no icon next to the clock' }
-  [Test.Win]::SendMessage($icon, 6002, [IntPtr]::Zero, [IntPtr]0x202) | Out-Null
+  Press 0x5B, 0x42
+  Press 0x0D
+  Screenshot $name | Out-Null
+  $place = New-Object Test.Win+Rect
+  $found = 0..3 | Where-Object {
+    $id = New-Object Test.Win+Id
+    $id.size = [Runtime.InteropServices.Marshal]::SizeOf($id); $id.window = $icon; $id.id = $_
+    [Test.Win]::Shell_NotifyIconGetRect([ref]$id, [ref]$place) -eq 0
+  } | Select-Object -First 1
+  if ($null -eq $found) { throw 'Windows does not know where the icon is' }
+  "The icon is at $($place.left), $($place.top)"
+  if ([Environment]::OSVersion.Version.Build -lt 22000) {
+    [Test.Mouse]::SetCursorPos(($place.left + $place.right) / 2, ($place.top + $place.bottom) / 2) | Out-Null
+    Start-Sleep 1
+    [Test.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 80
+    [Test.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+  } else {
+    # Here the arrow does not open with the keyboard. This is what Windows sends on a click.
+    Press 0x1B
+    [Test.Win]::SendMessage($icon, 6002, [IntPtr]::Zero, [IntPtr]0x202) | Out-Null
+  }
   Start-Sleep 5
 }
 $window = [Test.Win]::FindWindow('Window Class', 'Vitral')
 if (-not [Test.Win]::IsIconic($window)) { throw 'The panel was not minimized' }
-Click-Icon
+Click-Icon 'icon'
 if ([Test.Win]::IsIconic($window)) { throw 'The icon did not bring the panel back' }
 if (@(Get-Process vitral-panel).Count -ne 1) { throw 'The icon opened a second panel' }
 Screenshot 'back' | Out-Null
 Stop-Process $panel
 Start-Sleep 1
-Click-Icon
+Click-Icon 'icon-again'
 $panel = Get-Process vitral-panel -ErrorAction SilentlyContinue
 if (-not $panel) { throw 'The icon did not open the panel' }
 
