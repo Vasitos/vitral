@@ -1,4 +1,5 @@
 //! How busy the processor and the graphics card are, to step aside when they are needed.
+use nvml_wrapper::Nvml;
 use std::{fs, path::PathBuf};
 use crate::{config::Config, platform::{Load, Os}};
 
@@ -46,12 +47,12 @@ impl Guard {
 }
 
 pub struct Meter {
-    /// Total and idle processor time in the previous sample.
-    before: Option<(u64, u64)>,
+    last: <Os as Load>::Cpu,
     gpu: Gpu,
 }
 
 enum Gpu {
+    /// Its library: asking it takes microseconds; starting `nvidia-smi` does not.
     Nvidia(Nvml),
     /// AMD and Intel publish it in a file.
     File(PathBuf),
@@ -60,54 +61,19 @@ enum Gpu {
 
 impl Meter {
     pub fn new() -> Self {
-        let gpu = Nvml::open().map(Gpu::Nvidia).or_else(|| Os::gpu_file().map(Gpu::File)).unwrap_or(Gpu::None);
-        Meter { before: None, gpu }
+        let nvidia = Nvml::builder().lib_path(Os::NVML.as_ref()).init().ok();
+        let gpu = nvidia.map(Gpu::Nvidia).or_else(|| Os::gpu_file().map(Gpu::File)).unwrap_or(Gpu::None);
+        Meter { last: Default::default(), gpu }
     }
 
     pub fn sample(&mut self) -> (Option<f32>, Option<f32>) {
-        let now = Os::cpu_times();
-        let cpu = self.before.zip(now).and_then(|((t0, i0), (t1, i1))| {
-            let total = t1.checked_sub(t0).filter(|t| *t > 0)? as f32;
-            Some((1. - i1.saturating_sub(i0) as f32 / total).clamp(0., 1.) * 100.)
-        });
-        self.before = now;
         let gpu = match &self.gpu {
-            Gpu::Nvidia(n) => n.usage(),
+            // shortcut: only looks at the first NVIDIA card; with several, the busiest one should be used.
+            Gpu::Nvidia(n) => n.device_by_index(0).and_then(|d| d.utilization_rates()).ok().map(|u| u.gpu as f32),
             Gpu::File(p) => fs::read_to_string(p).ok().and_then(|s| s.trim().parse().ok()),
             Gpu::None => None,
         };
-        (cpu, gpu)
-    }
-}
-
-/// The NVIDIA driver library: asking it takes microseconds; starting `nvidia-smi` does not.
-struct Nvml {
-    lib: libloading::Library,
-    device: *mut std::ffi::c_void,
-}
-
-impl Nvml {
-    fn open() -> Option<Self> {
-        // SAFETY: signatures from nvml.h; the device is valid while the library stays open.
-        unsafe {
-            let lib = libloading::Library::new(Os::NVML).ok()?;
-            let init: libloading::Symbol<unsafe extern "C" fn() -> i32> = lib.get(b"nvmlInit_v2").ok()?;
-            let by_index: libloading::Symbol<unsafe extern "C" fn(u32, *mut *mut std::ffi::c_void) -> i32> = lib.get(b"nvmlDeviceGetHandleByIndex_v2").ok()?;
-            let mut device = std::ptr::null_mut();
-            // shortcut: only looks at the first NVIDIA card; with several, the busiest one should be used.
-            (init() == 0 && by_index(0, &mut device) == 0).then_some(())?;
-            Some(Nvml { lib, device })
-        }
-    }
-
-    fn usage(&self) -> Option<f32> {
-        // nvmlUtilization_t: gpu and memory, in percent.
-        let mut out = [0u32; 2];
-        // SAFETY: as in `open`; `out` has the size of nvmlUtilization_t.
-        unsafe {
-            let get: libloading::Symbol<unsafe extern "C" fn(*mut std::ffi::c_void, *mut u32) -> i32> = self.lib.get(b"nvmlDeviceGetUtilizationRates").ok()?;
-            (get(self.device, out.as_mut_ptr()) == 0).then_some(out[0] as f32)
-        }
+        (Os::cpu(&mut self.last), gpu)
     }
 }
 
@@ -136,7 +102,7 @@ mod tests {
     fn measures_this_computer() {
         let mut m = Meter::new();
         m.sample();
-        std::thread::sleep(std::time::Duration::from_millis(60));
+        std::thread::sleep(std::time::Duration::from_millis(250));
         let (cpu, gpu) = m.sample();
         assert!((0. ..=100.).contains(&cpu.unwrap()));
         assert!(gpu.is_none_or(|g| (0. ..=100.).contains(&g)));

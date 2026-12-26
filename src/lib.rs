@@ -1,4 +1,6 @@
 //! The engine. The panel uses it so the editor's preview is identical to the wallpaper.
+// Allowed only in the few modules that talk to the graphics card and the windows of the system.
+#![deny(unsafe_code)]
 #[macro_use]
 pub mod i18n;
 pub mod install;
@@ -10,12 +12,14 @@ pub mod share;
 mod race;
 pub mod config;
 pub mod effect;
+#[allow(unsafe_code)] // OpenGL has no other way.
 pub mod gfx;
 pub mod import;
 pub mod platform;
 pub mod bundled;
 pub mod scene;
 pub mod stage;
+pub mod turn;
 
 use platform::{Os, Processes};
 use std::{process::Command, thread};

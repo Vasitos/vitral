@@ -2,11 +2,12 @@
 mod covered;
 mod icons;
 mod sound;
+#[allow(unsafe_code)] // EGL takes the pointers of Wayland.
 mod window;
 
 use super::{Files, Load, Locale, Place, Processes, Res, Screen, Sound};
 use crate::{audio::Ear, config::Config, gfx::Gfx};
-use std::{env, fs, path::PathBuf, process::Command, sync::Arc};
+use std::{env, fs::{self, File}, io::{BufRead, BufReader}, path::PathBuf, process::Command, sync::Arc};
 
 pub struct Os;
 
@@ -35,24 +36,6 @@ impl Locale for Os {
         let category = if dates { "LC_TIME" } else { "LC_MESSAGES" };
         ["LC_ALL", category, "LANG"].iter().find_map(|v| env::var(v).ok().filter(|v| !v.is_empty())).unwrap_or_default()
     }
-
-    fn date(format: &str) -> String {
-        static LOCALE: std::sync::Once = std::sync::Once::new();
-        let Ok(format) = std::ffi::CString::new(format) else { return String::new() };
-        let mut buf = [0u8; 512];
-        let n = unsafe {
-            LOCALE.call_once(|| {
-                libc::setlocale(libc::LC_TIME, c"".as_ptr());
-            });
-            let now = libc::time(std::ptr::null_mut());
-            let mut tm = std::mem::zeroed();
-            if libc::localtime_r(&now, &mut tm).is_null() {
-                return String::new();
-            }
-            libc::strftime(buf.as_mut_ptr().cast(), buf.len(), format.as_ptr(), &tm)
-        };
-        String::from_utf8_lossy(&buf[..n]).into_owned()
-    }
 }
 
 impl Processes for Os {
@@ -67,19 +50,22 @@ impl Processes for Os {
         // When it is exceeded Rust aborts the program: keep Plasma from reporting it as a Vitral crash.
         set_dumpable_behavior(DumpableBehavior::NotDumpable).map_err(|e| e.to_string())
     }
-
-    fn return_memory() {
-        #[cfg(target_env = "gnu")]
-        // SAFETY: it only touches memory nobody uses.
-        unsafe { libc::malloc_trim(0) };
-    }
 }
 
 impl Load for Os {
     const NVML: &str = "libnvidia-ml.so.1";
 
-    fn cpu_times() -> Option<(u64, u64)> {
-        parse_stat(&fs::read_to_string("/proc/stat").ok()?)
+    /// Total and idle time.
+    type Cpu = Option<(u64, u64)>;
+
+    fn cpu(last: &mut Self::Cpu) -> Option<f32> {
+        // Only the first line is needed, and with many cores the file is long.
+        let mut line = String::new();
+        BufReader::with_capacity(256, File::open("/proc/stat").ok()?).read_line(&mut line).ok()?;
+        let now = parse_stat(&line);
+        let ((total, idle), (total_now, idle_now)) = std::mem::replace(last, now).zip(now)?;
+        let passed = total_now.checked_sub(total).filter(|t| *t > 0)? as f32;
+        Some((1. - idle_now.saturating_sub(idle) as f32 / passed).clamp(0., 1.) * 100.)
     }
 
     /// AMD and Intel publish it.

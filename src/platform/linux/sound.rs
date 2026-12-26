@@ -1,9 +1,7 @@
 //! What the computer is playing, through PipeWire's `pw-record`.
 use crate::audio::{Ear, HOP, RATE};
-use rustix::process::{Signal, set_parent_process_death_signal};
 use std::{
     io::Read,
-    os::unix::process::CommandExt,
     process::{Command, Stdio},
     sync::{Arc, Mutex},
 };
@@ -11,10 +9,8 @@ use std::{
 pub fn capture(ear: &Ear) -> Result<(), String> {
     // node.passive lets the sound card sleep when nobody else is using it.
     let props = "{ stream.capture.sink=true node.passive=true node.name=vitral media.name=vitral }";
-    let mut record = Command::new("pw-record");
-    // Do not keep recording if vitral dies suddenly.
-    unsafe { record.pre_exec(|| Ok(set_parent_process_death_signal(Some(Signal::TERM))?)) };
-    let mut child = record
+    // If vitral dies suddenly, it ends by itself on finding nobody to write to.
+    let mut child = Command::new("pw-record")
         .args(["-P", props, "--raw", "--format=f32", &format!("--rate={RATE}"), "--channels=1", "--latency=20ms", "-"])
         .stdout(Stdio::piped())
         .spawn()

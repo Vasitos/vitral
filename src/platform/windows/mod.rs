@@ -1,14 +1,16 @@
 //! Windows: the desktop behind the icons, WASAPI and job objects.
+#[allow(unsafe_code)]
+mod limits;
 mod sound;
-mod system;
+#[allow(unsafe_code)] // Everything in Windows is asked through C functions.
 mod window;
 
-pub use system::{Turn, alive, number, wide};
 pub use window::monitors;
 
 use super::{Files, Load, Locale, Place, Processes, Res, Screen, Sound};
 use crate::{audio::Ear, config::Config, gfx::Gfx};
 use std::{env, os::windows::process::CommandExt, path::PathBuf, process::Command, sync::Arc};
+use sysinfo::System;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 pub struct Os;
@@ -35,11 +37,9 @@ impl Files for Os {
 
 impl Locale for Os {
     fn language(dates: bool) -> String {
-        system::language(dates)
-    }
-
-    fn date(format: &str) -> String {
-        system::date(format)
+        // Dates go in the language of Windows too.
+        let _ = dates;
+        sys_locale::get_locale().unwrap_or_default()
     }
 }
 
@@ -49,18 +49,18 @@ impl Processes for Os {
     }
 
     fn limit_memory(bytes: u64) -> Result<(), String> {
-        system::limit(bytes, None)
+        limits::limit(bytes, None)
     }
-
-    /// Windows does it by itself.
-    fn return_memory() {}
 }
 
 impl Load for Os {
     const NVML: &str = "nvml.dll";
 
-    fn cpu_times() -> Option<(u64, u64)> {
-        system::cpu_times()
+    type Cpu = System;
+
+    fn cpu(last: &mut Self::Cpu) -> Option<f32> {
+        last.refresh_cpu_usage();
+        Some(last.global_cpu_usage())
     }
 
     /// shortcut: only NVIDIA cards are measured here; the others need the performance counters of Windows.

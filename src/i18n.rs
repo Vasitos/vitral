@@ -2,7 +2,7 @@
 use crate::platform::{Locale, Os};
 use std::{
     collections::HashMap,
-    fmt::Display,
+    fmt::{Display, Write},
     sync::{LazyLock, atomic::{AtomicUsize, Ordering::Relaxed}},
 };
 use toml::{Table, Value};
@@ -62,6 +62,26 @@ pub fn fill(text: &str, args: &[&dyn Display]) -> String {
     out + rest
 }
 
+/// The local time in a `strftime` format, with the days and months in the person's language. A format with a mistake is left
+/// as it is: it may be someone else's.
+pub fn date(format: &str) -> String {
+    static NAMES: LazyLock<chrono::Locale> = LazyLock::new(|| {
+        // es_CO.UTF-8 on Linux, es-CO on Windows.
+        let full = Os::language(true).split(['.', '@']).next().unwrap_or_default().replace('-', "_");
+        let short = full.split('_').next().unwrap_or_default();
+        [&full, &format!("{short}_{}", short.to_uppercase())].iter().find_map(|l| l.parse().ok()).unwrap_or(chrono::Locale::en_US)
+    });
+    date_at(format, chrono::Local::now(), *NAMES)
+}
+
+fn date_at(format: &str, at: chrono::DateTime<chrono::Local>, names: chrono::Locale) -> String {
+    let mut out = String::new();
+    match write!(out, "{}", at.format_localized(format, names)) {
+        Ok(()) => out,
+        Err(_) => format.into(),
+    }
+}
+
 /// Translates the texts of a wallpaper or piece that comes with Vitral.
 pub fn localize(table: &mut Table) {
     let change = |t: &mut Table, key: &str, to: &dyn Fn(&str) -> String| {
@@ -112,6 +132,16 @@ mod tests {
             from = end + 1;
         }
         all
+    }
+
+    #[test]
+    fn dates_in_the_language_of_the_person() {
+        use chrono::{Local, Locale, TimeZone};
+        let at = Local.with_ymd_and_hms(2026, 12, 5, 9, 7, 3).unwrap();
+        assert_eq!(date_at("%H:%M:%S 100%%", at, Locale::en_US), "09:07:03 100%");
+        assert_eq!(date_at("%A, %-d de %B", at, Locale::es_CO), "sábado, 5 de diciembre");
+        assert_eq!(date_at("%Q %", at, Locale::en_US), "%Q %");
+        assert!(date("%A").chars().count() > 3);
     }
 
     #[test]

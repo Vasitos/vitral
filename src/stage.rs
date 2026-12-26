@@ -3,7 +3,6 @@ use crate::{
     audio::Snapshot,
     config::{Config, wallpaper_dir},
     gfx::Gfx,
-    platform::{Os, Processes},
     scene::{Quad, Scene, stamp},
 };
 use std::{collections::HashMap, fs, path::Path, time::SystemTime};
@@ -68,8 +67,6 @@ impl Stage {
             s.tex.into_iter().for_each(|t| gfx.delete(t));
         }
         if changed {
-            // The images are already on the card; without this, what they took stays with us.
-            Os::return_memory();
             gfx.keep_effects(|source| self.shows.iter().any(|s| s.scene.effects.iter().any(|e| e.source == source)));
         }
         Ok(changed)

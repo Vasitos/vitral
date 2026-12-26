@@ -1,6 +1,7 @@
 //! Vitral's panel: chooses wallpapers, creates them and sets how much they consume.
 // On Windows, no black console window behind.
 #![cfg_attr(windows, windows_subsystem = "windows")]
+#![forbid(unsafe_code)]
 mod platform;
 mod change;
 mod fields;

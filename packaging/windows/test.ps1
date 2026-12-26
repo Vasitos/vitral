@@ -71,10 +71,7 @@ Screenshot 'change' | Out-Null
 & $app/vitral.exe
 if ($LASTEXITCODE -eq 0) { throw 'It turned on twice' }
 if (@(Get-Process vitral).Count -ne 1) { throw 'The wallpaper closed by itself' }
-$signal = [System.Threading.EventWaitHandle]::OpenExisting('Local\VitralEncendido')
-$signal.Set() | Out-Null
-# While it stays open, a new engine would think there is another one.
-$signal.Dispose()
+New-Item (Join-Path ([IO.Path]::GetTempPath()) vitral.stop) | Out-Null
 Start-Sleep 3
 if (Get-Process vitral -ErrorAction SilentlyContinue) { throw 'The wallpaper did not turn off' }
 

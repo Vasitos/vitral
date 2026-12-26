@@ -1,5 +1,5 @@
 //! Settings shared by the engine and the panel.
-use crate::{bundled, i18n, legacy::{self, manifest_file, read_manifest}, platform::{Files, Locale, Os, Place}};
+use crate::{bundled, i18n, legacy::{self, manifest_file, read_manifest}, platform::{Files, Os, Place}};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, env, fs, io, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 
@@ -124,7 +124,7 @@ impl Config {
 
     /// What this monitor has to show right now.
     pub fn wallpaper_on(&self, monitor: &str) -> String {
-        let clock = minutes(&Os::date("%H:%M")).unwrap_or(0);
+        let clock = minutes(&i18n::date("%H:%M")).unwrap_or(0);
         let since = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() / 60);
         self.pick(monitor, clock, since, installed)
     }

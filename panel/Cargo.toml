@@ -13,6 +13,9 @@ toml = "1.2.3"
 
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.18.0", default-features = false }
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+trash = "5.4.2"
+windows-registry = "0.101.0"
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_ProcessStatus", "Win32_System_Registry",
     "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging",

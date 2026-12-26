@@ -34,8 +34,6 @@ pub trait Files {
 pub trait Locale {
     /// Such as `es_CO` or `es-CO`. People can choose apart the language of `dates`.
     fn language(dates: bool) -> String;
-    /// The local time written with a `strftime` format, in the system's language.
-    fn date(format: &str) -> String;
 }
 
 pub trait Processes {
@@ -43,15 +41,15 @@ pub trait Processes {
     fn quiet(cmd: &mut Command);
     /// From here on this process cannot use more memory than this.
     fn limit_memory(bytes: u64) -> Result<(), String>;
-    /// Gives back to the system what was already freed, like the images after they went to the graphics card.
-    fn return_memory();
 }
 
 pub trait Load {
     /// The library of the NVIDIA driver.
     const NVML: &str;
-    /// Total and idle time of all cores.
-    fn cpu_times() -> Option<(u64, u64)>;
+    /// What it has to remember between two looks.
+    type Cpu: Default;
+    /// Use of the processor since the last look, in percent.
+    fn cpu(last: &mut Self::Cpu) -> Option<f32>;
     /// A file with how busy the graphics card is, in percent.
     fn gpu_file() -> Option<PathBuf>;
 }
@@ -79,12 +77,24 @@ mod tests {
         for place in [Place::Config, Place::Cache, Place::Data] {
             assert!(Os::home(place).is_absolute());
         }
-        assert_eq!(Os::date("100%%"), "100%");
-        let now = Os::date("%H:%M:%S");
-        assert!(now.len() == 8 && now.split(':').all(|n| n.parse::<u8>().is_ok_and(|n| n < 61)), "{now}");
-        assert!(Os::date("%A").chars().count() > 3);
-        let (total, idle) = Os::cpu_times().unwrap();
-        assert!(total >= idle && total > 0);
+        let mut last = Default::default();
+        Os::cpu(&mut last);
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        assert!(Os::cpu(&mut last).is_some_and(|p| (0. ..=100.).contains(&p)));
+    }
+
+    /// Only what talks to the graphics card or to the windows of the system can skip the checks of the compiler.
+    #[test]
+    fn unsafe_code_stays_where_it_is_needed() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut all = Vec::new();
+        sources(&root.join("src"), &mut all);
+        sources(&root.join("panel/src"), &mut all);
+        let needed = ["src/gfx.rs", "src/platform/linux/window.rs", "src/platform/windows/window.rs", "src/platform/windows/limits.rs"].map(|f| root.join(f));
+        // Written like this so it does not find itself.
+        let word = ["un", "safe "].concat();
+        all.retain(|f| !needed.contains(f) && fs::read_to_string(f).unwrap().lines().any(|l| l.contains(&word) && !l.trim_start().starts_with("//")));
+        assert!(all.is_empty(), "{all:?}");
     }
 
     fn sources(dir: &Path, all: &mut Vec<PathBuf>) {

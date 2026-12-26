@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use std::{env, path::Path, process::ExitCode};
 use vitral::{
     install,

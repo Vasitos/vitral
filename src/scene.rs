@@ -7,7 +7,6 @@ use crate::{
     effect::{self, Control, Effect},
     i18n,
     legacy::{manifest_file, read_manifest},
-    platform::{Locale, Os},
 };
 use serde::Deserialize;
 use std::{collections::HashMap, fs, path::Path, time::SystemTime};
@@ -463,7 +462,7 @@ struct Text {
 
 impl Text {
     fn now(&self) -> String {
-        if self.clock { Os::date(&self.text) } else { self.text.clone() }
+        if self.clock { crate::i18n::date(&self.text) } else { self.text.clone() }
     }
 
     fn image(&self) -> Result<Asset, String> {

@@ -486,22 +486,19 @@ pub mod tests {
     use super::*;
     use std::sync::{Mutex, MutexGuard, PoisonError};
 
-    /// A data folder of its own. Tests that use it go one at a time: the path comes from a process variable.
+    /// An empty data folder. Tests that use it go one at a time: `.cargo/config.toml` says where it is.
     pub struct Home(PathBuf, #[allow(dead_code)] MutexGuard<'static, ()>);
 
     impl Home {
         pub fn fresh() -> Self {
             static ONE: Mutex<()> = Mutex::new(());
             let turn = ONE.lock().unwrap_or_else(PoisonError::into_inner);
-            let dir = std::env::temp_dir().join(format!("vitral-home-{}", std::process::id()));
+            let dir = PathBuf::from(std::env::var_os("XDG_DATA_HOME").expect("run it with `cargo test`"));
+            // What is emptied below must never be the person's.
+            assert!(dir.ends_with("target/home") && vitral::config::config_file().starts_with(&dir), "run it with `cargo test`");
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(dir.join("vitral/wallpapers")).unwrap();
             copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../pieces"), &dir.join("vitral/pieces")).unwrap();
-            // SAFETY: it only changes while holding the turn.
-            unsafe {
-                std::env::set_var("XDG_DATA_HOME", &dir);
-                std::env::set_var("XDG_CONFIG_HOME", &dir);
-            }
             Home(dir, turn)
         }
     }

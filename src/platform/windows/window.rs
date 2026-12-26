@@ -7,11 +7,13 @@ use crate::{
     scene::{Action, stamp},
     stage::Stage,
 };
-use super::{Res, system::{Turn, limit, wide}};
+use super::{Res, limits::limit};
+use crate::turn::Turn;
 use std::{
     ffi::{CString, c_void},
     mem::{size_of, transmute, zeroed},
     ptr::{null, null_mut},
+    thread,
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
@@ -40,6 +42,10 @@ const AWAKE: Duration = Duration::from_secs(30);
 const ENOUGH: f32 = 0.9;
 /// The video driver counts part of its memory here: that is why it is more than on Linux.
 const MEMORY: u64 = 1 << 30;
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
 
 unsafe extern "system" fn receive(w: HWND, msg: u32, a: WPARAM, b: LPARAM) -> LRESULT {
     unsafe {
@@ -319,9 +325,7 @@ pub fn run(config: Config) -> Res<()> {
     loop {
         let every = Duration::from_secs(1) / if app.idle() { 5 } else { app.config.fps };
         let left = (last + every).saturating_duration_since(Instant::now());
-        if turn.wait(left.as_millis() as u32) {
-            return Ok(());
-        }
+        thread::sleep(left);
         // SAFETY: handles Windows messages for our windows.
         unsafe {
             let mut msg: MSG = zeroed();
@@ -331,6 +335,9 @@ pub fn run(config: Config) -> Res<()> {
         }
         if second.elapsed() >= Duration::from_secs(1) {
             second = Instant::now();
+            if turn.asked_to_stop() {
+                return Ok(());
+            }
             let now = stamp(&config_file());
             if now != before {
                 if let Err(e) = app.reload() {
