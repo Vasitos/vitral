@@ -29,6 +29,7 @@ use smithay_client_toolkit::{
     },
     shell::{
         WaylandSurface,
+        xdg::{XdgShell, window::{Window, WindowConfigure, WindowDecorations, WindowHandler}},
         wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
     },
 };
@@ -96,11 +97,32 @@ pub fn offscreen<T>(draw: impl FnOnce(&mut Gfx) -> Result<T, String>) -> Res<T> 
     Ok(draw(&mut egl.gfx()?)?)
 }
 
+/// How this desktop lets a program be the wallpaper.
+enum Shell {
+    Layers(LayerShell),
+    /// Without layers: these are plain windows, and the extension in `gnome/` puts them behind everything.
+    Gnome(XdgShell),
+}
+
+enum Face {
+    Layer(LayerSurface),
+    Window(Window),
+}
+
+impl Face {
+    fn wl(&self) -> &wl_surface::WlSurface {
+        match self {
+            Face::Layer(l) => l.wl_surface(),
+            Face::Window(w) => w.wl_surface(),
+        }
+    }
+}
+
 struct Screen {
     output: wl_output::WlOutput,
     /// DP-2, as in the settings.
     name: String,
-    layer: LayerSurface,
+    face: Face,
     target: Option<(egl::Surface, WlEglSurface)>,
     /// In points; in pixels it is this times `scale`.
     size: [f32; 2],
@@ -129,7 +151,7 @@ pub struct App {
     seats: SeatState,
     outputs: OutputState,
     compositor: CompositorState,
-    layer_shell: LayerShell,
+    shell: Shell,
     cursors: Option<CursorShapeManager>,
     pointer: Option<(wl_pointer::WlPointer, Option<WpCursorShapeDeviceV1>)>,
     handle: LoopHandle<'static, App>,
@@ -166,6 +188,12 @@ pub fn run(config: Config) -> Res<()> {
     let handle = events.handle();
     WaylandSource::new(conn.clone(), queue).insert(handle.clone()).map_err(|e| e.error)?;
 
+    let shell = match LayerShell::bind(&globals, &qh) {
+        Ok(l) => Shell::Layers(l),
+        Err(_) if covered::gnome_list().is_some() => Shell::Gnome(XdgShell::bind(&globals, &qh)?),
+        Err(_) if super::is_desktop("GNOME") => Err(tr!("GNOME needs the Vitral extension: turn it on in “Extensions” (GNOME 49 or newer), and log out and back in if it is not there"))?,
+        Err(_) => Err(tr!("this desktop does not allow wallpapers from other programs (wlr-layer-shell is missing)"))?,
+    };
     let egl = Egl::new(&conn)?;
     let gfx = egl.gfx()?;
 
@@ -174,8 +202,7 @@ pub fn run(config: Config) -> Res<()> {
         seats: SeatState::new(&globals, &qh),
         outputs: OutputState::new(&globals, &qh),
         compositor: CompositorState::bind(&globals, &qh)?,
-        layer_shell: LayerShell::bind(&globals, &qh)
-            .map_err(|_| tr!("this desktop does not allow wallpapers from other programs (wlr-layer-shell is missing; GNOME does not have it)"))?,
+        shell,
         cursors: CursorShapeManager::bind(&globals, &qh).ok(),
         pointer: None,
         handle: handle.clone(),
@@ -218,6 +245,12 @@ pub fn run(config: Config) -> Res<()> {
         }
         before = now;
         app.egl.collect();
+        if let Shell::Gnome(_) = app.shell {
+            // While the extension is away, as when the shell restarts, what was known stays.
+            if covered::gnome_list().is_some_and(|text| app.windows.read(&text)) {
+                app.windows_changed();
+            }
+        }
         app.sync(false);
         TimeoutAction::ToDuration(every)
     };
@@ -320,17 +353,30 @@ impl App {
         }
         let surface = self.compositor.create_surface(&self.qh);
         surface.set_buffer_scale(info.scale_factor);
-        // Plasma puts its desktop in the background layer and raises it when clicked: it would cover vitral.
-        let plasma = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("KDE"));
-        let depth = if plasma { Layer::Bottom } else { Layer::Background };
-        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, depth, Some("vitral"), Some(&output));
-        layer.set_anchor(Anchor::all());
-        layer.set_exclusive_zone(-1);
-        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-        layer.commit();
-        let icons = info.logical_position == Some((0, 0));
         let name = info.name.unwrap_or_default();
-        self.screens.push(Screen { output, name, layer, target: None, size: [0.; 2], scale: info.scale_factor, icons, ready: false, covered: false, drawn: None });
+        let face = match &self.shell {
+            Shell::Layers(shell) => {
+                // Plasma puts its desktop in the background layer and raises it when clicked: it would cover vitral.
+                let depth = if super::is_desktop("KDE") { Layer::Bottom } else { Layer::Background };
+                let layer = shell.create_layer_surface(&self.qh, surface, depth, Some("vitral"), Some(&output));
+                layer.set_anchor(Anchor::all());
+                layer.set_exclusive_zone(-1);
+                layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+                layer.commit();
+                Face::Layer(layer)
+            }
+            Shell::Gnome(shell) => {
+                let window = shell.create_window(surface, WindowDecorations::None, &self.qh);
+                // The extension finds the window by this, and its monitor by the title.
+                window.set_app_id("vitral-wallpaper");
+                window.set_title(&*name);
+                window.commit();
+                Face::Window(window)
+            }
+        };
+        let icons = info.logical_position == Some((0, 0));
+        let size = info.logical_size.map_or([1.; 2], |(w, h)| [w as f32, h as f32]);
+        self.screens.push(Screen { output, name, face, target: None, size, scale: info.scale_factor, icons, ready: false, covered: false, drawn: None });
         self.sync(true);
     }
 
@@ -361,7 +407,7 @@ impl App {
         if let Some((_, window)) = &s.target {
             window.resize(w, h, 0, 0);
         } else {
-            let window = WlEglSurface::new(s.layer.wl_surface().id(), w, h)?;
+            let window = WlEglSurface::new(s.face.wl().id(), w, h)?;
             let Egl { api, display, config, context, .. } = &self.egl;
             let surface = unsafe { api.create_window_surface(*display, *config, window.ptr() as *mut _, None)? };
             api.make_current(*display, Some(surface), Some(surface), Some(*context))?;
@@ -371,7 +417,7 @@ impl App {
         }
         let opaque = Region::new(&self.compositor)?;
         opaque.add(0, 0, w, h);
-        s.layer.wl_surface().set_opaque_region(Some(opaque.wl_region()));
+        s.face.wl().set_opaque_region(Some(opaque.wl_region()));
         (s.ready, s.drawn) = (true, None);
         self.set_input_region(i);
         self.schedule();
@@ -388,7 +434,7 @@ impl App {
         for [x, y, w, h] in show.scene.hits().filter(|_| self.config.clicks).map(|r| view.to_screen(r)).chain(icons) {
             region.add(x as i32, y as i32, w as i32, h as i32);
         }
-        s.layer.wl_surface().set_input_region(Some(region.wl_region()));
+        s.face.wl().set_input_region(Some(region.wl_region()));
     }
 
     fn schedule(&mut self) {
@@ -428,7 +474,7 @@ impl App {
                 let icons = icon_quads(self.icon_tex.len(), self.hover_icon, s.size[1]);
                 self.gfx.draw(View { scale: s.scale as f32, x: 0., y: 0. }, w, h, &self.icon_tex, &icons, None);
             }
-            let wl = s.layer.wl_surface();
+            let wl = s.face.wl();
             wl.frame(&self.qh, FrameCallbackData(wl.clone()));
             (s.ready, s.drawn) = (false, Some(show.version));
             api.swap_buffers(*display, *surface)?;
@@ -482,7 +528,7 @@ fn icon_quads(n: usize, hover: Option<usize>, height: f32) -> Vec<Quad> {
 
 impl CompositorHandler for App {
     fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, factor: i32) {
-        let Some(i) = self.screens.iter().position(|s| s.layer.wl_surface() == surface) else { return };
+        let Some(i) = self.screens.iter().position(|s| s.face.wl() == surface) else { return };
         self.screens[i].scale = factor;
         surface.set_buffer_scale(factor);
         if self.screens[i].target.is_some() && self.resize(i).is_err() {
@@ -491,7 +537,7 @@ impl CompositorHandler for App {
     }
 
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, _: u32) {
-        if let Some(s) = self.screens.iter_mut().find(|s| s.layer.wl_surface() == surface) {
+        if let Some(s) = self.screens.iter_mut().find(|s| s.face.wl() == surface) {
             s.ready = true;
             self.schedule();
         }
@@ -527,21 +573,42 @@ impl OutputHandler for App {
     }
 }
 
+impl App {
+    fn configured(&mut self, surface: &wl_surface::WlSurface, size: Option<[f32; 2]>) {
+        let Some(i) = self.screens.iter().position(|s| s.face.wl() == surface) else { return };
+        // GNOME repeats it for things that change nothing, like the focus.
+        if self.screens[i].target.is_some() && size.is_none_or(|v| v == self.screens[i].size) {
+            return;
+        }
+        self.screens[i].size = size.unwrap_or(self.screens[i].size);
+        if let Err(e) = self.resize(i) {
+            eprintln!("vitral: {e}");
+            self.failed = true;
+        }
+    }
+}
+
+impl WindowHandler for App {
+    /// The extension was turned off, and without it these windows would cover the desktop.
+    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
+        self.failed = true;
+    }
+
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, window: &Window, c: WindowConfigure, _: u32) {
+        let size = c.new_size.0.zip(c.new_size.1).map(|(w, h)| [w.get() as f32, h.get() as f32]);
+        self.configured(window.wl_surface(), size);
+    }
+}
+
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        if let Some(i) = self.screens.iter().position(|s| &s.layer == layer) {
+        if let Some(i) = self.screens.iter().position(|s| s.face.wl() == layer.wl_surface()) {
             self.close(i);
         }
     }
 
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
-        let Some(i) = self.screens.iter().position(|s| &s.layer == layer) else { return };
-        let size = [c.new_size.0.max(1) as f32, c.new_size.1.max(1) as f32];
-        self.screens[i].size = size;
-        if let Err(e) = self.resize(i) {
-            eprintln!("vitral: {e}");
-            self.failed = true;
-        }
+        self.configured(layer.wl_surface(), Some([c.new_size.0.max(1) as f32, c.new_size.1.max(1) as f32]));
     }
 }
 
@@ -575,7 +642,7 @@ impl SeatHandler for App {
 impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for e in events {
-            let Some(s) = self.screens.iter().find(|s| s.layer.wl_surface() == &e.surface) else { continue };
+            let Some(s) = self.screens.iter().find(|s| s.face.wl() == &e.surface) else { continue };
             let (x, y) = (e.position.0 as f32, e.position.1 as f32);
             let Some(show) = self.stage.on(&s.name) else { continue };
             let p = show.view(s.size).to_scene(x, y);

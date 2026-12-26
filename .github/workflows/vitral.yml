@@ -49,7 +49,7 @@ jobs:
           mkdir -p Vitral/programs Vitral/panel
           cp target/release/vitral target/release/vitral-panel Vitral/programs/
           cp panel/vitral.svg panel/vitral.xml panel/vitral.desktop Vitral/panel/
-          cp -r wallpapers pieces install.sh vitral.service LICENSE Vitral/
+          cp -r wallpapers pieces gnome install.sh vitral.service LICENSE Vitral/
           tar -czf vitral-linux-x86_64.tar.gz Vitral
       - name: Packages for each distribution
         env:

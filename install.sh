@@ -11,6 +11,7 @@ menu="$data/applications/vitral.desktop"
 icon="$data/icons/hicolor/scalable/apps/vitral.svg"
 type="$data/mime/packages/vitral.xml"
 service="$settings/systemd/user/vitral.service"
+extension="$data/gnome-shell/extensions/vitral@vasitos.github.io"
 
 # So the menu, the icons and the .vitral files show up without logging out.
 refresh() {
@@ -24,6 +25,7 @@ refresh() {
 if [ "${1:-}" = --uninstall ]; then
   systemctl --user disable --now vitral.service || true
   rm -f "$bin" "$engine" "$panel" "$menu" "$icon" "$type" "$service"
+  rm -rf "$extension"
   systemctl --user daemon-reload
   refresh
   echo "Done. Your wallpapers and pieces are still in $data/vitral"
@@ -61,6 +63,15 @@ install -Dm644 panel/vitral.xml "$type"
 # With the full path: the menu may not know ~/.local/bin.
 sed "s|^Exec=.*|Exec=\"$panel\" %f|" panel/vitral.desktop > "$menu"
 refresh
+case "${XDG_CURRENT_DESKTOP:-}" in *GNOME*)
+  new=
+  [ -d "$extension" ] || new=1
+  mkdir -p "$extension"
+  cp gnome/* "$extension/"
+  gsettings set org.gnome.shell disable-user-extensions false
+  # GNOME only finds new extensions when the session starts.
+  gnome-extensions enable vitral@vasitos.github.io 2> /dev/null || [ -n "$new" ]
+esac
 # This wallpaper is drawn the first time: its images are not in git.
 [ -e wallpapers/comet/jump.tpz ] || python3 wallpapers/comet/draw.py "$bin"
 # Moves what 0.1.0 installed to the new names, so the next lines find it.

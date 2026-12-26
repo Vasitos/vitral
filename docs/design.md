@@ -77,6 +77,13 @@ workflow.
 - Audio: the sound output is recorded (WASAPI), never the microphone. The limits are set by a job object.
 - The engine is a console program, so the panel opens it without a window, also when the session starts.
 
+**GNOME**
+- It has no `wlr-layer-shell`, so the engine opens a plain window per monitor and an extension (`gnome/`) marks them as the desktop, which
+  GNOME keeps behind everything. `Meta.Window.set_type` exists since GNOME 49; before, the extension would have to start
+  the engine itself, outside its service and its limits.
+- The extension also writes which windows are in front, in the same terms the engine already used for Plasma. If it is turned off,
+  it closes the wallpaper, which would otherwise cover the desktop.
+
 ## Languages
 
 The text in the code, in English, is the key, and `languages/*.toml` holds the translations. That way the code reads well, and a text
@@ -89,4 +96,4 @@ Everything was in Spanish until 0.1.0. `src/legacy.rs` still reads those wallpap
 anything on your computer), a QML plugin for Plasma (it lives inside plasmashell), wgpu (more memory for the same), decoding video on
 the graphics card (it saves little and takes three times the memory).
 
-**Out of scope for now:** Wallpaper Engine wallpapers, X11, GNOME (it has no layer-shell), the sound of the videos.
+**Out of scope for now:** Wallpaper Engine wallpapers, X11, GNOME before 49, the sound of the videos.

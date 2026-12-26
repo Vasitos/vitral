@@ -11,6 +11,10 @@ use std::{env, fs::{self, File}, io::{BufRead, BufReader}, path::PathBuf, proces
 
 pub struct Os;
 
+fn is_desktop(name: &str) -> bool {
+    env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains(name))
+}
+
 impl Files for Os {
     fn home(place: Place) -> PathBuf {
         let folder = match place {

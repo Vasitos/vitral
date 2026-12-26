@@ -43,7 +43,10 @@ the computer, turn that on in **Settings**. It is removed like any other program
 
 ### Linux
 
-It works on Wayland with KDE Plasma, Hyprland, Sway and others that have `wlr-layer-shell`. GNOME does not have it.
+It works on Wayland with KDE Plasma, Hyprland, Sway and others that have `wlr-layer-shell`, and with GNOME 49 or newer.
+
+**On GNOME**, log out and back in after installing, so it finds the Vitral extension that comes in the package; the panel turns it on.
+The extension keeps the wallpaper behind the windows. The overview still shows GNOME's own wallpaper.
 
 | Distribution | Command, after downloading the file |
 |---|---|
@@ -165,7 +168,7 @@ The settings are in `~/.config/vitral/config.toml` (on Windows, `%APPDATA%\vitra
 | `detail` | `100` | How many pixels are drawn, in percent of each side of the screen, from 25 to 100 |
 | `updates` | `true` | Whether the panel asks GitHub for new versions, once a day |
 | `brightness` | `1.0` | From 0.2 to 1.0 |
-| `pause_in_games` | `true` | Pauses with something fullscreen (on Linux, only in Plasma) |
+| `pause_in_games` | `true` | Pauses with something fullscreen (on Linux, in Plasma and GNOME) |
 | `pause_on_load` | `true` | Pauses when the computer is busy and comes back by itself when it is not |
 | `cpu_limit`, `gpu_limit` | `85` | The percentage at which it pauses, from 20 to 100 |
 | `music`, `clicks`, `icons` | `true` | React to the music, to clicks, and show the icons (this one only on Linux) |

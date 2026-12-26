@@ -17,6 +17,11 @@ impl Service for Os {
             Order::Enable => "enable",
             Order::Disable => "disable",
         };
+        // On GNOME the wallpaper only shows with the extension, and packages leave it installed but off.
+        if matches!(order, Order::Start) && env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("GNOME")) {
+            run("gnome-extensions", &["enable", "vitral@vasitos.github.io"])
+                .map_err(|_| tr!("GNOME needs the Vitral extension: turn it on in “Extensions” (GNOME 49 or newer), and log out and back in if it is not there"))?;
+        }
         run("systemctl", &["--user", action, "vitral.service"]).map(drop)
     }
 

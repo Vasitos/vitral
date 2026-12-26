@@ -736,10 +736,8 @@ impl Panel {
         }
         if let Some(new) = self.newer.clone().filter(|_| self.fresh.is_none() && self.config.updates) {
             t.card(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(strong(tr!("Vitral {0} is out", new), 15.));
-                    ui.hyperlink_to(tr!("See what is new"), format!("{}/releases/latest", online::HOME));
-                });
+                ui.label(strong(tr!("Vitral {0} is out", new), 15.));
+                ui.hyperlink_to(tr!("See what is new"), format!("{}/releases/latest", online::HOME));
             });
             ui.add_space(12.);
         }

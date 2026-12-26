@@ -29,6 +29,9 @@ contents:
   - { src: panel/vitral.desktop, dst: /usr/share/applications/vitral.desktop }
   - { src: panel/vitral.xml, dst: /usr/share/mime/packages/vitral.xml }
   - { src: panel/vitral.svg, dst: /usr/share/icons/hicolor/scalable/apps/vitral.svg }
+  - { dst: /usr/share/gnome-shell/extensions/vitral@vasitos.github.io, type: dir }
+  - { src: gnome/metadata.json, dst: /usr/share/gnome-shell/extensions/vitral@vasitos.github.io/metadata.json }
+  - { src: gnome/extension.js, dst: /usr/share/gnome-shell/extensions/vitral@vasitos.github.io/extension.js }
   - { src: LICENSE, dst: /usr/share/licenses/vitral/LICENSE }
 
 overrides:

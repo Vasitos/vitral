@@ -38,6 +38,10 @@ useradd -m person
 mkdir -p screenshots
 chown person screenshots
 runuser -u person -- sh -eux packaging/linux/use.sh
+if [ "$ID" = fedora ]; then
+  dnf install -qy --setopt=install_weak_deps=False gnome-shell mesa-libgbm dbus-daemon dbus-x11 python3-dbusmock python3-gobject gtk4 > /dev/null
+  packaging/linux/gnome.sh
+fi
 
 $remove
-for f in /usr/bin/vitral /usr/bin/vitral-panel /usr/lib/vitral /usr/share/vitral; do test ! -e "$f"; done
+for f in /usr/bin/vitral /usr/bin/vitral-panel /usr/lib/vitral /usr/share/vitral /usr/share/gnome-shell/extensions/vitral@*; do test ! -e "$f"; done

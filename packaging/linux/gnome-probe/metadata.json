@@ -1,0 +1,6 @@
+{
+  "uuid": "probe@vitral",
+  "name": "Vitral probe",
+  "description": "Only for the tests: uses the desktop from the inside.",
+  "shell-version": ["49", "50", "51"]
+}
