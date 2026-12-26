@@ -7,11 +7,13 @@ use crate::{
     scene::{Action, stamp},
     stage::Stage,
 };
-use super::{Res, limits::limit};
-use crate::turn::Turn;
+use super::{Res, limits::limit, tray};
+use crate::{platform::Order, turn::Turn};
 use std::{
     ffi::{CString, c_void},
     mem::{size_of, transmute, zeroed},
+    os::windows::process::CommandExt,
+    process::Command,
     ptr::{null, null_mut},
     thread,
     time::{Duration, Instant},
@@ -26,7 +28,7 @@ use windows_sys::Win32::{
             wglCreateContext, wglDeleteContext, wglGetProcAddress, wglMakeCurrent,
         },
     },
-    System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW},
+    System::{LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW}, Threading::CREATE_BREAKAWAY_FROM_JOB},
     UI::{
         HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
         Input::KeyboardAndMouse::{GetAsyncKeyState, KEYEVENTF_KEYUP, VK_LBUTTON, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, keybd_event},
@@ -291,6 +293,25 @@ fn press_key(key: u16) {
     }
 }
 
+/// Brings the panel to the front, or opens it.
+fn open_panel() {
+    // SAFETY: the texts live during the call; if the window closes meanwhile, Windows answers with an error.
+    let open = unsafe {
+        // The first name is the one winit gives to its windows.
+        let w = FindWindowW(wide("Window Class").as_ptr(), wide("Vitral").as_ptr());
+        if IsIconic(w) != 0 {
+            ShowWindow(w, SW_RESTORE);
+        }
+        SetForegroundWindow(w);
+        !w.is_null()
+    };
+    if !open {
+        // Without the limits of the wallpaper.
+        let panel = Command::new(crate::panel()).creation_flags(CREATE_BREAKAWAY_FROM_JOB).spawn();
+        panel.map(drop).unwrap_or_else(|e| eprintln!("vitral: {e}"));
+    }
+}
+
 struct App {
     config: Config,
     stage: Stage,
@@ -302,6 +323,9 @@ struct App {
     /// Until when it stays awake after a click, even if the computer is busy.
     awake: Instant,
     pressed: bool,
+    tray: Option<tray_icon::TrayIcon>,
+    /// When the panel was last asked for.
+    opened: Option<Instant>,
     gfx: Gfx,
     // Last: everything else is dropped with the context still alive.
     gl: Gl,
@@ -316,7 +340,8 @@ pub fn run(config: Config) -> Res<()> {
     let started = stamp(&config_file());
     let (gl, gfx) = Gl::new()?;
     let now = Instant::now();
-    let mut app = App { config, stage: Stage::default(), screens: Vec::new(), audio: Attention::default(), guard: Guard::default(), paused: false, awake: now, pressed: false, gfx, gl };
+    let mut app = App { config, stage: Stage::default(), screens: Vec::new(), audio: Attention::default(), guard: Guard::default(), paused: false, awake: now, pressed: false, tray: None, opened: None, gfx, gl };
+    app.show_tray();
     app.monitors();
     app.sync(true)?;
 
@@ -332,6 +357,17 @@ pub fn run(config: Config) -> Res<()> {
             let mut msg: MSG = zeroed();
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 DispatchMessageW(&msg);
+            }
+        }
+        for order in tray::orders() {
+            match order {
+                Order::Quit => return Ok(()),
+                // The second half of a double click comes before the window does.
+                Order::Open if app.opened.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) => {
+                    app.opened = Some(Instant::now());
+                    open_panel();
+                }
+                Order::Open => {}
             }
         }
         if second.elapsed() >= Duration::from_secs(1) {
@@ -397,11 +433,20 @@ impl App {
     fn reload(&mut self) -> Res<()> {
         let new = Config::load()?;
         crate::i18n::set(&new.language);
-        self.config = new;
+        let old = std::mem::replace(&mut self.config, new);
+        if (self.config.tray, &self.config.language) != (old.tray, &old.language) {
+            self.show_tray();
+        }
         if !self.config.pause_on_load {
             self.guard = Guard::default();
         }
         self.sync(true)
+    }
+
+    fn show_tray(&mut self) {
+        // First the old one goes away.
+        self.tray = None;
+        self.tray = self.config.tray.then(tray::show).flatten();
     }
 
     /// Puts on every monitor what it has to show now.

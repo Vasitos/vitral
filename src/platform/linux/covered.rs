@@ -16,6 +16,7 @@ use wayland_protocols_plasma::{
     },
 };
 
+const ACTIVE: u32 = 0x1;
 const MINIMIZED: u32 = 0x2;
 const FULLSCREEN: u32 = 0x8;
 /// Panels, the desktop itself and invisible layers: they do not count as windows.
@@ -31,6 +32,8 @@ struct Win {
     area: [i32; 4],
     /// Empty: it is on every virtual desktop.
     desktops: HashSet<String>,
+    /// Only for the window of the panel, to bring it to the front.
+    panel: Option<OrgKdePlasmaWindow>,
 }
 
 #[derive(Default)]
@@ -64,6 +67,13 @@ impl Windows {
     fn here(&self, w: &Win) -> bool {
         let desktop = w.desktops.is_empty() || self.active.is_empty() || !w.desktops.is_disjoint(&self.active);
         desktop && w.flags & (MINIMIZED | SKIP_TASKBAR) == 0 && !self.showing_desktop
+    }
+
+    /// Brings the panel to the front, even minimized. False if it is not open.
+    // shortcut: only Plasma lets another program do this; elsewhere the icon opens one more window.
+    pub fn raise_panel(&self) -> bool {
+        let panel = self.list.values().filter(|w| w.flags & SKIP_TASKBAR == 0).find_map(|w| w.panel.as_ref());
+        panel.inspect(|w| w.set_state(ACTIVE | MINIMIZED, ACTIVE)).is_some()
     }
 
     /// There is a fullscreen game or video on some monitor.
@@ -115,6 +125,7 @@ impl Dispatch2<OrgKdePlasmaWindow, App> for Watch {
         match e {
             window::Event::StateChanged { flags } => win.flags = flags,
             window::Event::Geometry { x, y, width, height } => win.area = [x, y, width as i32, height as i32],
+            window::Event::AppIdChanged { app_id } => win.panel = (app_id == "vitral").then(|| w.clone()),
             window::Event::VirtualDesktopEntered { id } => drop(win.desktops.insert(id)),
             window::Event::VirtualDesktopLeft { is } => drop(win.desktops.remove(&is)),
             _ => return,

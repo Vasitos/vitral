@@ -47,6 +47,8 @@ pub struct Config {
     pub schedule: Vec<Slot>,
     /// The panel asks GitHub, once a day, whether there is a new version.
     pub updates: bool,
+    /// An icon next to the clock while the wallpaper is on.
+    pub tray: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -98,6 +100,7 @@ impl Default for Config {
             monitor_wallpapers: BTreeMap::new(),
             schedule: Vec::new(),
             updates: true,
+            tray: true,
         }
     }
 }

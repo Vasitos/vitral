@@ -2,6 +2,7 @@
 mod covered;
 mod icons;
 mod sound;
+mod tray;
 #[allow(unsafe_code)] // EGL takes the pointers of Wayland.
 mod window;
 

@@ -6,7 +6,8 @@ use crate::{
     scene::{Action, Paint, Quad, stamp},
     stage::Stage,
 };
-use super::{Res, covered::{self, Windows}, icons::{self, Icon}};
+use super::{Res, covered::{self, Windows}, icons::{self, Icon}, tray};
+use crate::platform::Order;
 use khronos_egl as egl;
 use crate::config::{Status, Config, config_file};
 use smithay_client_toolkit::{
@@ -15,7 +16,7 @@ use smithay_client_toolkit::{
     output::{OutputHandler, OutputState},
     reexports::{
         calloop::{
-            EventLoop, LoopHandle,
+            EventLoop, LoopHandle, channel,
             timer::{TimeoutAction, Timer},
         },
         calloop_wayland_source::WaylandSource,
@@ -176,6 +177,11 @@ pub struct App {
     awake: Instant,
     last_tick: Instant,
     failed: bool,
+    quit: bool,
+    tray: Option<ksni::blocking::Handle<tray::Icon>>,
+    orders: channel::Sender<Order>,
+    /// When the panel was last asked for.
+    opened: Option<Instant>,
 }
 
 pub fn run(config: Config) -> Res<()> {
@@ -196,6 +202,14 @@ pub fn run(config: Config) -> Res<()> {
     };
     let egl = Egl::new(&conn)?;
     let gfx = egl.gfx()?;
+
+    let (orders, asked) = channel::channel();
+    let obey = |e: channel::Event<Order>, _: &mut (), app: &mut App| match e {
+        channel::Event::Msg(Order::Open) => app.open_panel(),
+        channel::Event::Msg(Order::Quit) => app.quit = true,
+        channel::Event::Closed => {}
+    };
+    handle.insert_source(asked, obey).map_err(|e| e.error)?;
 
     let mut app = App {
         registry: RegistryState::new(&globals),
@@ -224,9 +238,14 @@ pub fn run(config: Config) -> Res<()> {
         awake: Instant::now(),
         last_tick: Instant::now(),
         failed: false,
+        quit: false,
+        tray: None,
+        orders,
+        opened: None,
     };
     covered::watch(&globals, &app.qh);
     app.load_icons();
+    app.show_tray();
 
     // Reload when the settings change, a wallpaper is edited or its time comes, or desktop files move.
     let desktop = icons::desktop_dir();
@@ -276,6 +295,9 @@ pub fn run(config: Config) -> Res<()> {
 
     while !app.failed {
         events.dispatch(None, &mut app)?;
+        if app.quit {
+            return Ok(());
+        }
     }
     Err("the drawing surface was lost".into())
 }
@@ -294,6 +316,9 @@ impl App {
         if !self.config.pause_on_load {
             self.guard = Guard::default();
         }
+        if (self.config.tray, &self.config.language) != (old.tray, &old.language) {
+            self.show_tray();
+        }
         if self.config.icons != old.icons {
             self.load_icons();
         }
@@ -306,6 +331,30 @@ impl App {
         }
         self.sync(true);
         Ok(())
+    }
+
+    fn show_tray(&mut self) {
+        if let Some(old) = self.tray.take() {
+            old.shutdown().wait();
+        }
+        if self.config.tray {
+            self.tray = tray::show(self.orders.clone());
+        }
+    }
+
+    fn open_panel(&mut self) {
+        // The second half of a double click comes before the window does.
+        let again = self.opened.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
+        if self.windows.raise_panel() || again {
+            return;
+        }
+        self.opened = Some(Instant::now());
+        let panel = crate::panel();
+        // Outside the service of the wallpaper: without its limits, and it stays open when the wallpaper turns off.
+        let apart = Command::new("systemd-run").args(["--user", "--collect", "--quiet", "--setenv=WAYLAND_DISPLAY"]).arg(&panel).status();
+        if !apart.is_ok_and(|s| s.success()) {
+            crate::spawn(&mut Command::new(panel));
+        }
     }
 
     /// Puts on every monitor what it has to show now.

@@ -24,12 +24,20 @@ pub mod turn;
 pub mod video;
 
 use platform::{Os, Processes};
-use std::{process::Command, thread};
+use std::{env, path::PathBuf, process::Command, thread};
 
 /// Keeps a console program from opening a window of its own.
 pub fn no_console(cmd: &mut Command) -> &mut Command {
     Os::quiet(cmd);
     cmd
+}
+
+/// The program with the window: next to this one, or in the `bin` beside the `lib` where Linux keeps the engine.
+pub fn panel() -> PathBuf {
+    let name = format!("vitral-panel{}", env::consts::EXE_SUFFIX);
+    let me = env::current_exe().unwrap_or_default();
+    let mut places = me.ancestors().skip(1).flat_map(|d| [d.join(&name), d.join("bin").join(&name)]);
+    places.find(|p| p.is_file()).unwrap_or_else(|| name.clone().into())
 }
 
 /// Starts a program without waiting for it or leaving zombie processes.

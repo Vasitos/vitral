@@ -22,6 +22,14 @@ pub enum Place {
     Data,
 }
 
+/// What the icon next to the clock asks for.
+#[derive(Clone, Copy)]
+pub enum Order {
+    /// Show the panel, or bring it to the front if it is already open.
+    Open,
+    Quit,
+}
+
 pub trait Files {
     /// Where programs keep this kind of file, without Vitral's own folder.
     fn home(place: Place) -> PathBuf;

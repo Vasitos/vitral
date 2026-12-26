@@ -5,7 +5,7 @@ use windows_sys::Win32::{
     System::{
         JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE, JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
-            JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
             JobObjectCpuRateControlInformation, JobObjectExtendedLimitInformation, SetInformationJobObject,
         },
         Threading::GetCurrentProcess,
@@ -16,7 +16,7 @@ use windows_sys::Win32::{
 pub fn limit(memory: u64, cpu: Option<u32>) -> Result<(), String> {
     let set = |job: HANDLE, class, info: *const c_void, size: usize| unsafe { SetInformationJobObject(job, class, info, size as u32) != 0 };
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
     limits.ProcessMemoryLimit = memory as usize;
     // SAFETY: the data lives during the calls. The job stays open on purpose: it lasts as long as the program.
     let ok = unsafe {

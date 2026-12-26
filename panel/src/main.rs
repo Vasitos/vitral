@@ -710,6 +710,8 @@ impl Panel {
                 self.service(if on { Order::Enable } else { Order::Disable });
             }
             ui.separator();
+            t.toggle_row(ui, tr!("Icon next to the clock"), tr!("Shows that Vitral is on, even with this window closed. A click opens it."), &mut self.config.tray);
+            ui.separator();
             t.toggle_row(ui, tr!("Tell me about new versions"), tr!("Asks GitHub once a day, when you open this window."), &mut self.config.updates);
         });
     }

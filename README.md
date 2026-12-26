@@ -80,7 +80,9 @@ Look for **Vitral** in the application menu, or open `vitral-panel`:
 - **Settings:** language, music, clicks, icons, monitors, starting with the session, and the notice of new versions: once a day,
   when the panel opens, it asks GitHub which one is the latest.
 
-The panel is a separate program: once closed it uses nothing, and the wallpaper stays the same.
+The panel is a separate program: once closed it uses nothing, and the wallpaper stays the same. While the wallpaper is on there is
+an **icon next to the clock**: a click opens the panel, or brings it back if it was minimized, and the other button also turns the
+wallpaper off. It can be hidden in Settings. On GNOME it needs the AppIndicator extension, which Ubuntu already has.
 
 **Limits:** the engine can use at most half a core and 512 MB of memory (1 GB on Windows, which counts part of the video
 memory there). The system enforces them even if a wallpaper goes wrong.
@@ -167,6 +169,7 @@ The settings are in `~/.config/vitral/config.toml` (on Windows, `%APPDATA%\vitra
 | `fps` | `30` | Frames per second at most, from 5 to 60 |
 | `detail` | `100` | How many pixels are drawn, in percent of each side of the screen, from 25 to 100 |
 | `updates` | `true` | Whether the panel asks GitHub for new versions, once a day |
+| `tray` | `true` | An icon next to the clock while the wallpaper is on |
 | `brightness` | `1.0` | From 0.2 to 1.0 |
 | `pause_in_games` | `true` | Pauses with something fullscreen (on Linux, in Plasma and GNOME) |
 | `pause_on_load` | `true` | Pauses when the computer is busy and comes back by itself when it is not |

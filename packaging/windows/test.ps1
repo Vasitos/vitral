@@ -69,6 +69,29 @@ Start-Sleep -Milliseconds 80
 Start-Sleep 2
 Screenshot 'change' | Out-Null
 
+# The icon next to the clock brings back the minimized panel, and opens it if it was closed. The message is what Windows sends on a click.
+Add-Type -Name Win -Namespace Test -MemberDefinition '
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string kind, string title);
+  [DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b);
+  [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr w);'
+function Click-Icon {
+  $icon = [Test.Win]::FindWindow('tray_icon_app', $null)
+  if ($icon -eq [IntPtr]::Zero) { throw 'There is no icon next to the clock' }
+  [Test.Win]::SendMessage($icon, 6002, [IntPtr]::Zero, [IntPtr]0x202) | Out-Null
+  Start-Sleep 5
+}
+$panel.Refresh()
+if (-not [Test.Win]::IsIconic($panel.MainWindowHandle)) { throw 'The panel was not minimized' }
+Click-Icon
+if ([Test.Win]::IsIconic($panel.MainWindowHandle)) { throw 'The icon did not bring the panel back' }
+if (@(Get-Process vitral-panel).Count -ne 1) { throw 'The icon opened a second panel' }
+Screenshot 'icon' | Out-Null
+Stop-Process $panel
+Start-Sleep 1
+Click-Icon
+$panel = Get-Process vitral-panel -ErrorAction SilentlyContinue
+if (-not $panel) { throw 'The icon did not open the panel' }
+
 # Never two engines at once, and the panel's signal turns it off.
 & $app/vitral.exe
 if ($LASTEXITCODE -eq 0) { throw 'It turned on twice' }
@@ -76,6 +99,7 @@ if (@(Get-Process vitral).Count -ne 1) { throw 'The wallpaper closed by itself' 
 New-Item (Join-Path ([IO.Path]::GetTempPath()) vitral.stop) | Out-Null
 Start-Sleep 3
 if (Get-Process vitral -ErrorAction SilentlyContinue) { throw 'The wallpaper did not turn off' }
+if ($panel.HasExited) { throw 'Turning off the wallpaper closed the panel' }
 
 foreach ($f in Get-ChildItem $app/wallpapers) {
   & $app/vitral.exe snapshot $f.Name "$out/$($f.Name).png" music 1

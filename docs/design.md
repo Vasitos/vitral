@@ -39,6 +39,8 @@ The idea is to keep adding more without touching the code.
   file cannot take the engine down. It sends brightness and color apart (YUV) and the graphics card mixes them; converting them
   in `ffmpeg` cost four times more than decoding. When nobody reads the pipe, `ffmpeg` stops by itself.
 - The type of the file is given to `ffmpeg`, never guessed: a playlist disguised as an `.mp4` could name other files.
+- The icon next to the clock belongs to the engine, which is always on, so it stays when the panel is closed. The panel it opens
+  runs apart from the limits of the engine: outside its service on Linux and outside its job on Windows.
 - The gallery is a folder of this repository: what goes in is reviewed in a pull request, and there is no server. The panel and
   `vitral get` download it with the system's `curl`. The same for the notice of new versions, once a day and only with the panel open.
 - What does not change is not drawn again: each wallpaper tells whether something moved. If every monitor is covered, after

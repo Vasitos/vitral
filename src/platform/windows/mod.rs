@@ -2,6 +2,7 @@
 #[allow(unsafe_code)]
 mod limits;
 mod sound;
+mod tray;
 #[allow(unsafe_code)] // Everything in Windows is asked through C functions.
 mod window;
 
