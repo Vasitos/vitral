@@ -64,13 +64,10 @@ install -Dm644 panel/vitral.xml "$type"
 sed "s|^Exec=.*|Exec=\"$panel\" %f|" panel/vitral.desktop > "$menu"
 refresh
 case "${XDG_CURRENT_DESKTOP:-}" in *GNOME*)
-  new=
-  [ -d "$extension" ] || new=1
   mkdir -p "$extension"
   cp gnome/* "$extension/"
-  gsettings set org.gnome.shell disable-user-extensions false
-  # GNOME only finds new extensions when the session starts.
-  gnome-extensions enable vitral@vasitos.github.io 2> /dev/null || [ -n "$new" ]
+  # GNOME only finds a new extension when the session starts: then the panel turns it on.
+  gnome-extensions enable vitral@vasitos.github.io 2> /dev/null || true
 esac
 # This wallpaper is drawn the first time: its images are not in git.
 [ -e wallpapers/comet/jump.tpz ] || python3 wallpapers/comet/draw.py "$bin"
