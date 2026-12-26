@@ -56,11 +56,12 @@ impl Processes for Os {
 impl Load for Os {
     const NVML: &str = "nvml.dll";
 
-    type Cpu = System;
+    type Cpu = Option<System>;
 
     fn cpu(last: &mut Self::Cpu) -> Option<f32> {
-        last.refresh_cpu_usage();
-        Some(last.global_cpu_usage())
+        let system = last.get_or_insert_with(System::new);
+        system.refresh_cpu_usage();
+        Some(system.global_cpu_usage())
     }
 
     /// shortcut: only NVIDIA cards are measured here; the others need the performance counters of Windows.
