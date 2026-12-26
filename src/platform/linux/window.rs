@@ -49,7 +49,13 @@ const LEFT: u32 = 0x110;
 const AWAKE: Duration = Duration::from_secs(30);
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
+unsafe extern "C" {
+    /// From libwayland. The Rust library only attends its own queue.
+    fn wl_display_dispatch_pending(display: *mut std::ffi::c_void) -> i32;
+}
+
 struct Egl {
+    connection: Connection,
     api: egl::Instance<egl::Static>,
     display: egl::Display,
     config: egl::Config,
@@ -72,7 +78,14 @@ impl Egl {
         let config = api.choose_first_config(display, &want)?.ok_or(tr!("the graphics card does not offer OpenGL ES 3"))?;
         let context = api.create_context(display, config, None, &[egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE])?;
         api.make_current(display, None, None, Some(context))?;
-        Ok(Egl { api, display, config, context })
+        Ok(Egl { connection: conn.clone(), api, display, config, context })
+    }
+
+    /// NVIDIA's driver leaves a “buffer released” in the general queue on every frame and counts on the program to
+    /// collect them. Nobody else does: without this, memory grows about 100 MB per hour.
+    fn collect(&self) {
+        // SAFETY: the connection is alive, and libwayland takes its own locks.
+        unsafe { wl_display_dispatch_pending(self.connection.backend().display_ptr().cast()) };
     }
 
     fn gfx(&self) -> Result<Gfx, String> {
@@ -207,6 +220,7 @@ pub fn run(config: Config) -> Res<()> {
             app.load_icons();
         }
         before = now;
+        app.egl.collect();
         app.sync(false);
         TimeoutAction::ToDuration(every)
     };
@@ -353,7 +367,7 @@ impl App {
             window.resize(w, h, 0, 0);
         } else {
             let window = WlEglSurface::new(s.layer.wl_surface().id(), w, h)?;
-            let Egl { api, display, config, context } = &self.egl;
+            let Egl { api, display, config, context, .. } = &self.egl;
             let surface = unsafe { api.create_window_surface(*display, *config, window.ptr() as *mut _, None)? };
             api.make_current(*display, Some(surface), Some(surface), Some(*context))?;
             // Frame callbacks set the pace, so swap_buffers never blocks.
