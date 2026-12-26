@@ -114,6 +114,10 @@ fn run() -> Result<(), String> {
         ["snapshot", wallpaper, out] => snapshot(wallpaper, out.as_ref(), "rest", 1.),
         ["snapshot", wallpaper, out, mode] => snapshot(wallpaper, out.as_ref(), mode, 1.),
         ["snapshot", wallpaper, out, mode, secs] => snapshot(wallpaper, out.as_ref(), mode, secs.parse().map_err(|_| tr!("the seconds must be a number"))?),
+        ["help" | "-h" | "--help"] => {
+            println!("{HELP}");
+            Ok(())
+        }
         _ => Err(HELP.into()),
     }
 }

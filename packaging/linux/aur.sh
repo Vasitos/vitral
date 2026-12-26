@@ -13,5 +13,5 @@ cd /home/person/aur
 test "$(runuser -u person -- makepkg --printsrcinfo)" = "$(cat .SRCINFO)"
 runuser -u person -- makepkg --nodeps
 pacman -U --noconfirm --noprogressbar vitral-bin-*.pkg.tar.zst > /dev/null
-vitral help
+vitral help > /dev/null
 pacman -R --noconfirm vitral-bin > /dev/null
