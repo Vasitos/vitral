@@ -6,5 +6,5 @@
 | **Arch, Manjaro, CachyOS** | `sudo pacman -U vitral-linux-x86_64.pkg.tar.zst` |
 | **Other Linux** | `tar -xzf vitral-linux-x86_64.tar.gz && ./Vitral/install.sh` |
 
-Then open **Vitral** from the menu. On Linux it needs Wayland; GNOME is not supported. The Windows programs are not signed, so
+Then open **Vitral** from the menu. On Linux it needs Wayland; on GNOME (49 or newer), log out and back in after installing. The Windows programs are not signed, so
 Windows may ask before opening them: “More info” and then “Run anyway”.

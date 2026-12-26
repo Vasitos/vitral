@@ -5,3 +5,5 @@
 # Drawn by draw.py when building.
 /wallpapers/comet/*.svg
 /wallpapers/comet/*.tpz
+# Written by packaging/stores.sh.
+/stores/

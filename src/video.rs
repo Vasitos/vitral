@@ -64,7 +64,7 @@ pub fn bring(file: &Path, out: &Path) -> Result<(), String> {
     let v = Video::start(file, 1000)?;
     let heavy = v.size[0] > LIGHT_WIDTH || v.every < 1. / 31.;
     drop(v);
-    let shape = format!("fps='min(source_fps,30)',scale='trunc(min(iw,{LIGHT_WIDTH})/2)*2':-2,format=yuv420p");
+    let shape = format!("scale='trunc(min(iw,{LIGHT_WIDTH})/2)*2':-2,format=yuv420p");
     let save = |how: &[&str]| -> Result<(), String> {
         let mut cmd = Command::new("ffmpeg");
         cmd.args(["-nostdin", "-v", "quiet", "-y", "-protocol_whitelist", "file,pipe", "-threads", "4", "-f", kind(file).unwrap_or("mov"), "-i"]);
@@ -72,7 +72,7 @@ pub fn bring(file: &Path, out: &Path) -> Result<(), String> {
         let done = crate::no_console(&mut cmd).status().map_err(missing)?;
         if done.success() { Ok(()) } else { Err(unreadable().into()) }
     };
-    let lighter = || save(&["-vf", &shape, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", "4"]);
+    let lighter = || save(&["-vf", &shape, "-fpsmax", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", "4"]);
     if heavy && lighter().is_ok() { Ok(()) } else { save(&["-c", "copy"]) }
 }
 
@@ -86,10 +86,10 @@ impl Video {
         let bad = || unreadable().to_string();
         let as_what = kind(path).ok_or_else(bad)?;
         // The graphics card turns it into colors: here that would cost several times more than decoding.
-        let shape = format!("fps='min(source_fps,{fps})',scale='trunc(min(iw,{WIDTH})/2)*2':-2,format=yuv420p");
+        let shape = format!("scale='trunc(min(iw,{WIDTH})/2)*2':-2,format=yuv420p");
         let mut cmd = Command::new("ffmpeg");
         cmd.args(["-nostdin", "-v", "quiet", "-protocol_whitelist", "file,pipe", "-threads", "2", "-filter_threads", "1", "-stream_loop", "-1", "-f", as_what, "-i"]);
-        cmd.arg(format!("file:{}", path.display())).args(["-map", "0:v:0", "-vf", &shape, "-f", "yuv4mpegpipe", "-strict", "-1", "-"]);
+        cmd.arg(format!("file:{}", path.display())).args(["-map", "0:v:0", "-vf", &shape, "-fpsmax", &fps.to_string(), "-f", "yuv4mpegpipe", "-strict", "-1", "-"]);
         cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut ffmpeg = crate::no_console(&mut cmd).spawn().map_err(missing)?;
         let mut out = BufReader::new(ffmpeg.stdout.take().ok_or_else(bad)?);
