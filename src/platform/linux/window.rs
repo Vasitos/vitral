@@ -1,6 +1,6 @@
 //! Wallpaper surfaces on Wayland, one per monitor, with OpenGL ES.
 use crate::{
-    audio::Listener,
+    audio::Attention,
     load::{Guard, Meter, Reason},
     gfx::{Gfx, View},
     scene::{Action, Paint, Quad, stamp},
@@ -41,6 +41,7 @@ use wayland_client::{
     globals::registry_queue_init,
     protocol::{wl_output, wl_pointer, wl_seat, wl_surface},
 };
+use wayland_sys::{client::*, ffi_dispatch};
 use wayland_egl::WlEglSurface;
 
 
@@ -48,11 +49,6 @@ const LEFT: u32 = 0x110;
 /// Enough to see the longest reaction to a click in full.
 const AWAKE: Duration = Duration::from_secs(30);
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
-
-unsafe extern "C" {
-    /// From libwayland. The Rust library only attends its own queue.
-    fn wl_display_dispatch_pending(display: *mut std::ffi::c_void) -> i32;
-}
 
 struct Egl {
     connection: Connection,
@@ -85,7 +81,7 @@ impl Egl {
     /// collect them. Nobody else does: without this, memory grows about 100 MB per hour.
     fn collect(&self) {
         // SAFETY: the connection is alive, and libwayland takes its own locks.
-        unsafe { wl_display_dispatch_pending(self.connection.backend().display_ptr().cast()) };
+        unsafe { ffi_dispatch!(wayland_client_handle(), wl_display_dispatch_pending, self.connection.backend().display_ptr()) };
     }
 
     fn gfx(&self) -> Result<Gfx, String> {
@@ -114,7 +110,8 @@ struct Screen {
     ready: bool,
     /// Covered by windows; it is still drawn once so there is something to show.
     covered: bool,
-    drawn: bool,
+    /// The version of the wallpaper it shows.
+    drawn: Option<u64>,
 }
 
 impl Screen {
@@ -123,7 +120,7 @@ impl Screen {
     }
 
     fn wants_frame(&self) -> bool {
-        self.ready && !(self.covered && self.drawn)
+        self.ready && !(self.covered && self.drawn.is_some())
     }
 }
 
@@ -146,7 +143,7 @@ pub struct App {
     icon_tex: Vec<glow::Texture>,
     hover_icon: Option<usize>,
     last_click: Option<(usize, Instant)>,
-    audio: Option<Listener>,
+    audio: Attention,
     config: Config,
     pub windows: Windows,
     guard: Guard,
@@ -191,7 +188,7 @@ pub fn run(config: Config) -> Res<()> {
         icon_tex: Vec::new(),
         hover_icon: None,
         last_click: None,
-        audio: config.music.then(Listener::start),
+        audio: Attention::default(),
         config,
         windows: Windows::default(),
         guard: Guard::default(),
@@ -292,7 +289,7 @@ impl App {
         for i in 0..self.screens.len() {
             self.set_input_region(i);
             // So a covered monitor also shows the change.
-            self.screens[i].drawn = false;
+            self.screens[i].drawn = None;
         }
         self.windows_changed();
     }
@@ -311,7 +308,9 @@ impl App {
         self.hover_icon = None;
         for i in 0..self.screens.len() {
             self.set_input_region(i);
+            self.screens[i].drawn = None;
         }
+        self.schedule();
     }
 
     fn open(&mut self, output: wl_output::WlOutput) {
@@ -331,7 +330,7 @@ impl App {
         layer.commit();
         let icons = info.logical_position == Some((0, 0));
         let name = info.name.unwrap_or_default();
-        self.screens.push(Screen { output, name, layer, target: None, size: [0.; 2], scale: info.scale_factor, icons, ready: false, covered: false, drawn: false });
+        self.screens.push(Screen { output, name, layer, target: None, size: [0.; 2], scale: info.scale_factor, icons, ready: false, covered: false, drawn: None });
         self.sync(true);
     }
 
@@ -339,16 +338,12 @@ impl App {
     pub fn windows_changed(&mut self) {
         let game = self.config.pause_in_games && self.windows.fullscreen();
         self.paused = game || (self.guard.reason.is_some() && Instant::now() >= self.awake);
-        // While paused it does not listen to music either.
-        let listen = self.config.music && !self.paused;
-        if listen != self.audio.is_some() {
-            self.audio = listen.then(Listener::start);
-        }
         for s in &mut self.screens {
             let info = self.outputs.info(&s.output);
             let area = info.and_then(|i| Some((i.logical_position?, i.logical_size?)));
             s.covered = self.paused || area.is_some_and(|((x, y), (w, h))| self.windows.covers([x, y, w, h]));
         }
+        self.audio.update(self.config.music, self.screens.iter().any(|s| !s.covered));
         self.schedule();
     }
 
@@ -377,7 +372,7 @@ impl App {
         let opaque = Region::new(&self.compositor)?;
         opaque.add(0, 0, w, h);
         s.layer.wl_surface().set_opaque_region(Some(opaque.wl_region()));
-        s.ready = true;
+        (s.ready, s.drawn) = (true, None);
         self.set_input_region(i);
         self.schedule();
         Ok(())
@@ -388,7 +383,7 @@ impl App {
         let s = &self.screens[i];
         let Ok(region) = Region::new(&self.compositor) else { return };
         let Some(show) = self.stage.on(&s.name) else { return };
-        let view = View::cover(show.scene.size, s.size[0], s.size[1]);
+        let view = show.view(s.size);
         let icons = (0..if s.icons { self.icons.len() } else { 0 }).map(|n| icons::place(n, s.size[1]));
         for [x, y, w, h] in show.scene.hits().filter(|_| self.config.clicks).map(|r| view.to_screen(r)).chain(icons) {
             region.add(x as i32, y as i32, w as i32, h as i32);
@@ -416,26 +411,37 @@ impl App {
     fn tick(&mut self) -> Res<()> {
         let dt = self.last_tick.elapsed().as_secs_f32().min(0.1);
         self.last_tick = Instant::now();
-        let audio = self.audio.as_ref().map(Listener::get).unwrap_or_default();
+        let audio = self.audio.get();
         let drawn = |m: &str| self.screens.iter().any(|s| s.name == m && s.wants_frame());
         self.stage.step(&self.gfx, drawn, dt, &audio, self.config.brightness)?;
         for s in self.screens.iter_mut().filter(|s| s.wants_frame()) {
             let (Some((surface, _)), Some(show)) = (&s.target, self.stage.on(&s.name)) else { continue };
+            // A photo does not move: neither the card nor the compositor have to draw it again.
+            if s.drawn == Some(show.version) {
+                continue;
+            }
             let Egl { api, display, context, .. } = &self.egl;
             api.make_current(*display, Some(*surface), Some(*surface), Some(*context))?;
             let [w, h] = s.pixels();
-            self.gfx.begin(w as i32, h as i32);
-            self.gfx.draw(View::cover(show.scene.size, w, h), w, h, &show.tex, &show.quads, Some((&show.scene, &audio)));
+            show.paint(&mut self.gfx, [w, h], self.config.detail, &audio)?;
             if s.icons && !self.icon_tex.is_empty() {
                 let icons = icon_quads(self.icon_tex.len(), self.hover_icon, s.size[1]);
                 self.gfx.draw(View { scale: s.scale as f32, x: 0., y: 0. }, w, h, &self.icon_tex, &icons, None);
             }
             let wl = s.layer.wl_surface();
             wl.frame(&self.qh, FrameCallbackData(wl.clone()));
-            (s.ready, s.drawn) = (false, true);
+            (s.ready, s.drawn) = (false, Some(show.version));
             api.swap_buffers(*display, *surface)?;
         }
+        // The ones that did not change will get no notice from the compositor.
+        self.schedule();
         Ok(())
+    }
+
+    fn hover(&mut self, icon: Option<usize>) {
+        if std::mem::replace(&mut self.hover_icon, icon) != icon {
+            self.screens.iter_mut().filter(|s| s.icons).for_each(|s| s.drawn = None);
+        }
     }
 
     fn icon_at(&self, s: &Screen, x: f32, y: f32) -> Option<usize> {
@@ -572,11 +578,11 @@ impl PointerHandler for App {
             let Some(s) = self.screens.iter().find(|s| s.layer.wl_surface() == &e.surface) else { continue };
             let (x, y) = (e.position.0 as f32, e.position.1 as f32);
             let Some(show) = self.stage.on(&s.name) else { continue };
-            let p = View::cover(show.scene.size, s.size[0], s.size[1]).to_scene(x, y);
+            let p = show.view(s.size).to_scene(x, y);
             let (icon, name) = (self.icon_at(s, x, y), s.name.clone());
             match e.kind {
                 PointerEventKind::Leave { .. } => {
-                    self.hover_icon = None;
+                    self.hover(None);
                     self.stage.pointer(None);
                     continue;
                 }
@@ -588,7 +594,7 @@ impl PointerHandler for App {
                 PointerEventKind::Press { button: LEFT, .. } => self.click(&name, icon, p),
                 _ => {}
             }
-            self.hover_icon = icon;
+            self.hover(icon);
             self.stage.pointer(icon.is_none().then_some((&name, p)));
         }
     }

@@ -346,6 +346,7 @@ pub enum Paint {
     Effect(usize),
 }
 
+#[derive(PartialEq)]
 pub struct Quad {
     pub tex: Paint,
     pub layer: u32,

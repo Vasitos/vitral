@@ -3757,6 +3757,7 @@ dependencies = [
  "wayland-client",
  "wayland-egl",
  "wayland-protocols-plasma",
+ "wayland-sys",
  "windows-sys 0.61.2",
 ]
 

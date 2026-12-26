@@ -59,7 +59,10 @@ impl Load for Os {
     type Cpu = Option<System>;
 
     fn cpu(last: &mut Self::Cpu) -> Option<f32> {
-        let system = last.get_or_insert_with(System::new);
+        if last.is_none() {
+            *last = System::new().ok();
+        }
+        let system = last.as_mut()?;
         system.refresh_cpu_usage();
         Some(system.global_cpu_usage())
     }

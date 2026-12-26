@@ -14,6 +14,8 @@ pub struct Config {
     pub icons: bool,
     /// Frames per second, at most.
     pub fps: u32,
+    /// How many of the screen's pixels are drawn, in percent of each side.
+    pub detail: u32,
     /// 1 is normal; less darkens the wallpaper.
     #[serde(alias = "brillo")]
     pub brightness: f32,
@@ -79,6 +81,7 @@ impl Default for Config {
             wallpaper: "lake".into(),
             icons: true,
             fps: 30,
+            detail: 100,
             brightness: 1.,
             music: true,
             clicks: true,
@@ -112,6 +115,7 @@ impl Config {
             c.wallpaper = new.into();
         }
         c.fps = c.fps.clamp(5, 60);
+        c.detail = c.detail.clamp(25, 100);
         c.cpu_limit = c.cpu_limit.clamp(20, 100);
         c.gpu_limit = c.gpu_limit.clamp(20, 100);
         c.brightness = if c.brightness.is_finite() { c.brightness.clamp(0.2, 1.) } else { 1. };
@@ -278,8 +282,8 @@ mod tests {
         assert_eq!((c.wallpaper.as_str(), c.icons, c.fps, c.music), ("x", false, 30, true));
         let c = Config::parse("brillo = 0.5\nmusica = false\nclics = false\npausar_en_juegos = false\npausar_con_carga = false\nlimite_cpu = 40\nlimite_gpu = 50\nmonitores_apagados = [\"DP-3\"]").unwrap();
         assert_eq!((c.brightness, c.music, c.clicks, c.pause_in_games, c.pause_on_load, c.cpu_limit, c.gpu_limit, c.disabled_monitors.len()), (0.5, false, false, false, false, 40, 50, 1));
-        let c = Config::parse("fps = 9000\nbrightness = nan").unwrap();
-        assert_eq!((c.fps, c.brightness), (60, 1.));
+        let c = Config::parse("fps = 9000\ndetail = 0\nbrightness = nan").unwrap();
+        assert_eq!((c.fps, c.detail, c.brightness), (60, 25, 1.));
         assert!(Config::parse("fps = \"a lot\"").is_err());
         assert!(Config::parse("schedule = [{ from = \"25:00\", wallpaper = \"x\" }]").is_err());
         let c = Config { brightness: 0.5, disabled_monitors: vec!["DP-3".into()], change: Change::Schedule, schedule: vec![Slot { from: "07:30".into(), wallpaper: "x".into() }],

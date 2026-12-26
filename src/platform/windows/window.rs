@@ -1,9 +1,9 @@
 //! The wallpaper on Windows: one window per monitor behind the desktop icons, with OpenGL 3.3.
 use crate::{
-    audio::Listener,
+    audio::Attention,
     load::{Guard, Meter, Reason},
     config::{Status, Config, config_file},
-    gfx::{Gfx, View},
+    gfx::Gfx,
     scene::{Action, stamp},
     stage::Stage,
 };
@@ -249,7 +249,8 @@ struct Screen {
     dc: HDC,
     /// Covered by windows; it is still drawn once so there is something to show.
     covered: bool,
-    drawn: bool,
+    /// The version of the wallpaper it shows.
+    drawn: Option<u64>,
 }
 
 impl Screen {
@@ -268,7 +269,7 @@ impl Screen {
             SetWindowPos(window, front, at.x, at.y, area.right - area.left, area.bottom - area.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             let dc = GetDC(window);
             set_format(dc)?;
-            Ok(Screen { name, area, window, dc, covered: false, drawn: false })
+            Ok(Screen { name, area, window, dc, covered: false, drawn: None })
         }
     }
 
@@ -294,7 +295,7 @@ struct App {
     config: Config,
     stage: Stage,
     screens: Vec<Screen>,
-    audio: Option<Listener>,
+    audio: Attention,
     guard: Guard,
     /// Paused on every monitor, because of a game or the load.
     paused: bool,
@@ -315,7 +316,7 @@ pub fn run(config: Config) -> Res<()> {
     let started = stamp(&config_file());
     let (gl, gfx) = Gl::new()?;
     let now = Instant::now();
-    let mut app = App { config, stage: Stage::default(), screens: Vec::new(), audio: None, guard: Guard::default(), paused: false, awake: now, pressed: false, gfx, gl };
+    let mut app = App { config, stage: Stage::default(), screens: Vec::new(), audio: Attention::default(), guard: Guard::default(), paused: false, awake: now, pressed: false, gfx, gl };
     app.monitors();
     app.sync(true)?;
 
@@ -374,7 +375,7 @@ pub fn run(config: Config) -> Res<()> {
 impl App {
     /// No monitor needs a new frame.
     fn idle(&self) -> bool {
-        self.screens.iter().all(|s| s.covered && s.drawn)
+        self.screens.iter().all(|s| s.covered && s.drawn.is_some())
     }
 
     /// Opens what is missing and closes what is extra: a monitor or a setting changed, or the desktop restarted.
@@ -410,7 +411,7 @@ impl App {
         let names: Vec<_> = self.screens.iter().map(|s| s.name.clone()).collect();
         if self.stage.sync(&mut self.gfx, &self.config, &names)? || redraw {
             // So a covered monitor also shows the change.
-            self.screens.iter_mut().for_each(|s| s.drawn = false);
+            self.screens.iter_mut().for_each(|s| s.drawn = None);
         }
         Ok(())
     }
@@ -421,15 +422,11 @@ impl App {
         unsafe { SHQueryUserNotificationState(&mut state) };
         let game = self.config.pause_in_games && [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&state);
         self.paused = game || (self.guard.reason.is_some() && Instant::now() >= self.awake);
-        // While paused it does not listen to music either.
-        let listen = self.config.music && !self.paused;
-        if listen != self.audio.is_some() {
-            self.audio = listen.then(Listener::start);
-        }
         let windows = open_windows();
         for s in &mut self.screens {
             s.covered = self.paused || windows.iter().any(|w| covers(w, &s.area));
         }
+        self.audio.update(self.config.music, self.screens.iter().any(|s| !s.covered));
     }
 
     /// Mouse messages do not arrive behind the icons: look at where it is, and whether the desktop is visible there.
@@ -446,9 +443,9 @@ impl App {
         self.pressed = down;
         let inside = |s: &&Screen| at.x >= s.area.left && at.x < s.area.right && at.y >= s.area.top && at.y < s.area.bottom;
         let Some(s) = self.screens.iter().find(inside).filter(|_| under && self.config.clicks) else { return self.stage.pointer(None) };
-        let ([w, h], name) = (s.size(), s.name.clone());
+        let (size, name) = (s.size(), s.name.clone());
         let Some(show) = self.stage.on(&name) else { return };
-        let p = View::cover(show.scene.size, w, h).to_scene((at.x - s.area.left) as f32, (at.y - s.area.top) as f32);
+        let p = show.view(size).to_scene((at.x - s.area.left) as f32, (at.y - s.area.top) as f32);
         let hit = show.scene.hits().any(|[x, y, w, h]| p[0] >= x && p[0] < x + w && p[1] >= y && p[1] < y + h);
         self.stage.pointer(Some((&name, p)));
         if !click || !hit {
@@ -464,22 +461,24 @@ impl App {
     }
 
     fn tick(&mut self, dt: f32) -> Res<()> {
-        let audio = self.audio.as_ref().map(Listener::get).unwrap_or_default();
+        let audio = self.audio.get();
         // Even if a monitor's window closed, the context lives on in the invisible one.
         unsafe { wglMakeCurrent(GetDC(self.gl.window), self.gl.context) };
-        let drawn = |m: &str| self.screens.iter().any(|s| s.name == m && !(s.covered && s.drawn));
+        let drawn = |m: &str| self.screens.iter().any(|s| s.name == m && !(s.covered && s.drawn.is_some()));
         self.stage.step(&self.gfx, drawn, dt, &audio, self.config.brightness)?;
-        for s in self.screens.iter_mut().filter(|s| !(s.covered && s.drawn)) {
+        for s in self.screens.iter_mut().filter(|s| !(s.covered && s.drawn.is_some())) {
             let Some(show) = self.stage.on(&s.name) else { continue };
+            // A photo does not move: the card does not have to draw it again.
+            if s.drawn == Some(show.version) {
+                continue;
+            }
             // Fails if the desktop restarted: `monitors` opens it again.
             if unsafe { wglMakeCurrent(s.dc, self.gl.context) } == 0 {
                 continue;
             }
-            let [w, h] = s.size();
-            self.gfx.begin(w as i32, h as i32);
-            self.gfx.draw(View::cover(show.scene.size, w, h), w, h, &show.tex, &show.quads, Some((&show.scene, &audio)));
+            show.paint(&mut self.gfx, s.size(), self.config.detail, &audio)?;
             unsafe { SwapBuffers(s.dc) };
-            s.drawn = true;
+            s.drawn = Some(show.version);
         }
         Ok(())
     }

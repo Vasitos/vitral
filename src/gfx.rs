@@ -72,10 +72,17 @@ struct Program {
     id: glow::Program,
     /// u_view, u_rect, u_rot, u_mirror, u_layer, u_color, u_add
     loc: [Option<glow::UniformLocation>; 7],
+    /// What the engine gives every effect, in the order of `GIVEN`, and the effect's own controls. Asked only once: by
+    /// name, on every frame, the driver has to look for them.
+    given: [Option<glow::UniformLocation>; 9],
+    own: HashMap<String, glow::UniformLocation>,
 }
 
+const GIVEN: [&str; 9] = ["time", "size", "since", "bands", "bass", "mids", "treble", "volume", "beat"];
+
 impl Program {
-    fn new(gl: &glow::Context, vert: &str, frag: &str) -> Result<Self, String> {
+    /// `effect` is the code of the person, inside `frag`.
+    fn new(gl: &glow::Context, vert: &str, frag: &str, effect: &str) -> Result<Self, String> {
         unsafe {
             let id = gl.create_program()?;
             let mut error = String::new();
@@ -94,7 +101,10 @@ impl Program {
                 gl.link_program(id);
                 if gl.get_program_link_status(id) {
                     let loc = ["u_view", "u_rect", "u_rot", "u_mirror", "u_layer", "u_color", "u_add"].map(|n| gl.get_uniform_location(id, n));
-                    return Ok(Program { id, loc });
+                    let given = GIVEN.map(|n| gl.get_uniform_location(id, effect::uniform(effect, n)));
+                    let own = effect::params(effect).unwrap_or_default().into_iter();
+                    let own = own.filter_map(|p| Some((gl.get_uniform_location(id, &p.name)?, p.name))).map(|(at, name)| (name, at)).collect();
+                    return Ok(Program { id, loc, given, own });
                 }
                 error = gl.get_program_info_log(id);
             }
@@ -112,6 +122,8 @@ pub struct Gfx {
     effects: HashMap<String, Program>,
     version: &'static str,
     s3tc: bool,
+    /// Where it is drawn smaller than the screen, one per size.
+    small: HashMap<[i32; 2], (glow::Framebuffer, glow::Renderbuffer)>,
 }
 
 impl Gfx {
@@ -119,10 +131,10 @@ impl Gfx {
         // The engine uses OpenGL ES; the panel window may bring the desktop one.
         let version = if gl.version().is_embedded { "300 es" } else { "330 core" };
         let head = format!("#version {version}\n");
-        let main = Program::new(&gl, &(head.clone() + VERT), &(head + FRAG))?;
+        let main = Program::new(&gl, &(head.clone() + VERT), &(head + FRAG), "")?;
         let vao = unsafe { gl.create_vertex_array()? };
         let s3tc = gl.supported_extensions().contains("GL_EXT_texture_compression_s3tc");
-        Ok(Gfx { gl, vao, main, effects: HashMap::new(), version, s3tc })
+        Ok(Gfx { gl, vao, main, effects: HashMap::new(), version, s3tc, small: HashMap::new() })
     }
 
     /// Compiles missing effects and drops unused ones. One that fails is not drawn; the others are.
@@ -137,7 +149,7 @@ impl Gfx {
         for e in effects {
             if !self.effects.contains_key(&e.source) {
                 let vert = format!("#version {}\n{VERT}", self.version);
-                let program = Program::new(&self.gl, &vert, &effect::shader(&e.source, self.version)).map_err(|m| format!("{}:\n{m}", e.name));
+                let program = Program::new(&self.gl, &vert, &effect::shader(&e.source, self.version), &e.source).map_err(|m| format!("{}:\n{m}", e.name));
                 match program {
                     Ok(p) => drop(self.effects.insert(e.source.clone(), p)),
                     Err(e) => result = Err(e),
@@ -240,6 +252,45 @@ impl Gfx {
         }
     }
 
+    /// Clears the screen and paints on it. With `detail` below 100 it paints fewer pixels and enlarges them: effects cost as
+    /// much as the pixels they fill.
+    pub fn frame(&mut self, [w, h]: [f32; 2], detail: u32, paint: impl FnOnce(&Self)) -> Result<(), String> {
+        let full = [w as i32, h as i32];
+        let size = full.map(|v| (v * detail as i32 / 100).max(1));
+        if size == full {
+            self.begin(full[0], full[1]);
+            paint(self);
+            return Ok(());
+        }
+        unsafe {
+            if !self.small.contains_key(&size) {
+                // Monitors and settings change: the sizes nobody uses are not kept forever.
+                if self.small.len() >= 4 {
+                    self.small.drain().for_each(|(_, (frame, image))| {
+                        self.gl.delete_framebuffer(frame);
+                        self.gl.delete_renderbuffer(image);
+                    });
+                }
+                let image = self.gl.create_renderbuffer()?;
+                self.gl.bind_renderbuffer(glow::RENDERBUFFER, Some(image));
+                self.gl.renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, size[0], size[1]);
+                let frame = self.gl.create_framebuffer()?;
+                self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(frame));
+                self.gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::RENDERBUFFER, Some(image));
+                self.small.insert(size, (frame, image));
+            }
+            let (frame, _) = self.small[&size];
+            self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(frame));
+            self.begin(size[0], size[1]);
+            paint(self);
+            self.gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
+            self.gl.blit_framebuffer(0, 0, size[0], size[1], 0, 0, full[0], full[1], glow::COLOR_BUFFER_BIT, glow::LINEAR);
+            self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            self.gl.viewport(0, 0, full[0], full[1]);
+        }
+        Ok(())
+    }
+
     /// `scene` is where the effects come from; without it there are only images and lights.
     pub fn draw(&self, v: View, w: f32, h: f32, tex: &[glow::Texture], quads: &[Quad], scene: Option<(&Scene, &Snapshot)>) {
         let gl = &self.gl;
@@ -275,24 +326,18 @@ impl Gfx {
                     current = Some(program.id);
                 }
                 if let Some((e, scene, audio)) = effect {
-                    let set = |name: &str, v: &[f32]| {
-                        let at = gl.get_uniform_location(program.id, name);
-                        match v {
-                            [x] => gl.uniform_1_f32(at.as_ref(), *x),
-                            [x, y] => gl.uniform_2_f32(at.as_ref(), *x, *y),
-                            [x, y, z] => gl.uniform_3_f32(at.as_ref(), *x, *y, *z),
-                            _ => gl.uniform_1_f32_slice(at.as_ref(), v),
-                        }
+                    let set = |at: Option<&glow::UniformLocation>, v: &[f32]| match v {
+                        [x] => gl.uniform_1_f32(at, *x),
+                        [x, y] => gl.uniform_2_f32(at, *x, *y),
+                        [x, y, z] => gl.uniform_3_f32(at, *x, *y, *z),
+                        _ => gl.uniform_1_f32_slice(at, v),
                     };
-                    let own = |name| effect::uniform(&e.source, name);
-                    set(own("time"), &[scene.time]);
-                    set(own("size"), &[q.half[0] * 2., q.half[1] * 2.]);
-                    set(own("since"), &[e.since]);
-                    set(own("bands"), &audio.bars);
-                    for (name, v) in [("bass", audio.bass), ("mids", audio.mid), ("treble", audio.treble), ("volume", audio.level), ("beat", audio.hit())] {
-                        set(own(name), &[v]);
-                    }
-                    e.values.iter().for_each(|(name, v)| set(name, v));
+                    let given: [&[f32]; GIVEN.len()] = [
+                        &[scene.time], &[q.half[0] * 2., q.half[1] * 2.], &[e.since], &audio.bars, &[audio.bass], &[audio.mid], &[audio.treble],
+                        &[audio.level], &[audio.hit()],
+                    ];
+                    program.given.iter().zip(given).for_each(|(at, v)| set(at.as_ref(), v));
+                    e.values.iter().for_each(|(name, v)| set(program.own.get(name), v));
                 }
                 let [_, rect, rot, mirror, at, color, add] = &program.loc;
                 gl.uniform_4_f32(rect.as_ref(), q.center[0], q.center[1], q.half[0], q.half[1]);

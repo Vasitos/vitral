@@ -13,7 +13,7 @@ const AUTOSTART: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 /// Processor time in nanoseconds and memory in bytes, if it is still open.
 fn usage(pid: u32) -> Option<(u64, u64)> {
-    let (mut system, pid) = (System::new(), Pid::from_u32(pid));
+    let (mut system, pid) = (System::new().ok()?, Pid::from_u32(pid));
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing().with_cpu().with_memory());
     system.process(pid).map(|p| (p.accumulated_cpu_time() * 1_000_000, p.memory()))
 }

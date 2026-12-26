@@ -37,6 +37,12 @@ const SMOOTHNESS: [(u32, &str, &str); 3] = [
     (60, "Smooth", "60 frames per second, the one that uses the most."),
 ];
 
+const DETAIL: [(u32, &str, &str); 3] = [
+    (100, "Full", "Every pixel of the screen."),
+    (75, "Medium", "Almost the same, with half the work for the graphics card."),
+    (50, "Low", "A quarter of the work: for 4K screens and laptops."),
+];
+
 enum Event {
     State(Result<State, String>),
     Mini(String, Result<image::RgbaImage, String>),
@@ -484,20 +490,22 @@ impl Panel {
         t.note(ui, tr!("{0} enforces these limits: even if something fails, the wallpaper cannot go over them.", Os::NAME));
         ui.add_space(14.);
 
-        ui.label(strong(tr!("Smoothness"), 17.));
-        let wide = (ui.available_width() - 24.) / 3.;
-        let size = if wide >= 190. { vec2(wide, 88.) } else { vec2(ui.available_width(), 80.) };
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing = vec2(12., 10.);
-            ui.horizontal_wrapped(|ui| {
-                for (fps, title, note) in SMOOTHNESS {
-                    if t.option_card(ui, size, self.config.fps == fps, i18n::tr(title), i18n::tr(note)) {
-                        self.config.fps = fps;
+        for (title, options, now) in [(tr!("Smoothness"), SMOOTHNESS, &mut self.config.fps), (tr!("Detail"), DETAIL, &mut self.config.detail)] {
+            ui.label(strong(title, 17.));
+            let wide = (ui.available_width() - 24.) / 3.;
+            let size = if wide >= 190. { vec2(wide, 88.) } else { vec2(ui.available_width(), 80.) };
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing = vec2(12., 10.);
+                ui.horizontal_wrapped(|ui| {
+                    for (value, title, note) in options {
+                        if t.option_card(ui, size, *now == value, i18n::tr(title), i18n::tr(note)) {
+                            *now = value;
+                        }
                     }
-                }
+                });
             });
-        });
-        ui.add_space(14.);
+            ui.add_space(14.);
+        }
 
         t.card(ui, |ui| {
             t.toggle_row(ui, tr!("Pause while gaming"), tr!("With something fullscreen, the wallpaper pauses on every monitor."), &mut self.config.pause_in_games);
@@ -918,7 +926,7 @@ mod tests {
 
     #[test]
     fn tables_are_translated() {
-        let texts = SMOOTHNESS.iter().flat_map(|s| [s.1, s.2]).chain(change::CHANGES.iter().flat_map(|c| [c.1, c.2])).chain(change::EVERY.iter().map(|e| e.1));
+        let texts = SMOOTHNESS.iter().chain(&DETAIL).flat_map(|s| [s.1, s.2]).chain(change::CHANGES.iter().flat_map(|c| [c.1, c.2])).chain(change::EVERY.iter().map(|e| e.1));
         texts.for_each(|t| assert!(i18n::missing(t).is_empty(), "{t}"));
     }
 

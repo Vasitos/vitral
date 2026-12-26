@@ -133,6 +133,31 @@ impl Listener {
     }
 }
 
+/// Listens only while there is a wallpaper in sight. It waits before stopping: people move windows all the time.
+#[derive(Default)]
+pub struct Attention {
+    listener: Option<Listener>,
+    unseen: Option<Instant>,
+}
+
+impl Attention {
+    /// To be called every couple of seconds at least.
+    pub fn update(&mut self, wanted: bool, seen: bool) {
+        if !wanted {
+            self.listener = None;
+        } else if seen {
+            self.unseen = None;
+            self.listener.get_or_insert_with(Listener::start);
+        } else if self.unseen.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(10) {
+            self.listener = None;
+        }
+    }
+
+    pub fn get(&self) -> Snapshot {
+        self.listener.as_ref().map(Listener::get).unwrap_or_default()
+    }
+}
+
 /// Averages samples down to the rate the analysis uses.
 pub struct Reducer {
     ratio: f32,

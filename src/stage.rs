@@ -2,8 +2,8 @@
 use crate::{
     audio::Snapshot,
     config::{Config, wallpaper_dir},
-    gfx::Gfx,
-    scene::{Quad, Scene, stamp},
+    gfx::{Gfx, View},
+    scene::{Paint, Quad, Scene, stamp},
 };
 use std::{collections::HashMap, fs, path::Path, time::SystemTime};
 
@@ -13,8 +13,25 @@ pub struct Show {
     on: Vec<String>,
     pub scene: Scene,
     pub tex: Vec<glow::Texture>,
-    pub quads: Vec<Quad>,
+    quads: Vec<Quad>,
+    /// The ones of the previous frame, to notice when nothing moves.
+    before: Vec<Quad>,
+    /// Goes up every time there is something new to see.
+    pub version: u64,
     edited: Option<SystemTime>,
+}
+
+impl Show {
+    pub fn view(&self, [w, h]: [f32; 2]) -> View {
+        View::cover(self.scene.size, w, h)
+    }
+
+    /// `size` is the monitor's, in pixels.
+    pub fn paint(&self, gfx: &mut Gfx, size: [f32; 2], detail: u32, audio: &Snapshot) -> Result<(), String> {
+        // Enlarging pixel art would blur it.
+        let detail = if self.scene.sharp { 100 } else { detail };
+        gfx.frame(size, detail, |g| g.draw(self.view(size), size[0], size[1], &self.tex, &self.quads, Some((&self.scene, audio))))
+    }
 }
 
 #[derive(Default)]
@@ -104,7 +121,7 @@ impl Stage {
                 old.into_iter().for_each(|t| gfx.delete(t));
                 (self.shows[i].scene, self.shows[i].edited) = (scene, edited);
             }
-            None => self.shows.push(Show { id: id.into(), on: Vec::new(), scene, tex, quads: Vec::new(), edited }),
+            None => self.shows.push(Show { id: id.into(), on: Vec::new(), scene, tex, quads: Vec::new(), before: Vec::new(), version: 0, edited }),
         }
         Ok(())
     }
@@ -121,13 +138,17 @@ impl Stage {
     pub fn step(&mut self, gfx: &Gfx, drawn: impl Fn(&str) -> bool, dt: f32, audio: &Snapshot, brightness: f32) -> Result<(), String> {
         for s in self.shows.iter_mut().filter(|s| s.on.iter().any(|m| drawn(m))) {
             s.scene.update(dt, audio);
+            let mut new = !s.scene.changed.is_empty();
             gfx.refresh(&mut s.scene, &mut s.tex)?;
+            std::mem::swap(&mut s.quads, &mut s.before);
             s.quads.clear();
             s.scene.draw(audio, &mut s.quads);
             // With premultiplied alpha, darkening the color is enough.
             for q in &mut s.quads {
                 q.color[..3].iter_mut().for_each(|c| *c *= brightness);
             }
+            new |= s.quads != s.before || s.quads.iter().any(|q| matches!(q.tex, Paint::Effect(_)) && q.color[3] > 0.);
+            s.version += new as u64;
         }
         Ok(())
     }
