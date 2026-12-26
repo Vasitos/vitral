@@ -2,6 +2,7 @@
 // On Windows, no black console window behind.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod platform;
+mod change;
 mod fields;
 mod document;
 mod editor;
@@ -20,7 +21,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vitral::{config::{Status, Config, wallpapers, list}, i18n, tr};
+use vitral::{config::{Change, Status, Config, wallpapers, list}, i18n, tr};
 use theme::{Theme, strong};
 use preview::Preview;
 
@@ -51,6 +52,7 @@ enum Event {
 #[derive(PartialEq, Clone, Copy)]
 enum Page {
     Wallpapers,
+    Change,
     Performance,
     Settings,
 }
@@ -65,6 +67,8 @@ struct Panel {
     wallpapers: Vec<(String, String)>,
     thumbs: HashMap<String, Option<TextureHandle>>,
     monitors: Vec<(String, String)>,
+    /// The monitor being chosen for; none for all of them.
+    monitor: Option<String>,
     state: State,
     notice: Status,
     cpu: Option<f32>,
@@ -101,6 +105,7 @@ impl Panel {
             wallpapers: Vec::new(),
             thumbs: HashMap::new(),
             monitors: Vec::new(),
+            monitor: None,
             state: State::default(),
             notice: Status::default(),
             cpu: None,
@@ -190,7 +195,7 @@ impl Panel {
     fn apply(&mut self, id: String) -> bool {
         let ok = self.broken_config.is_none();
         if ok {
-            self.config.wallpaper = id;
+            self.config.choose(id, self.monitor.as_deref());
             self.unsaved = true;
         }
         ok
@@ -280,6 +285,7 @@ impl Panel {
         ui.spacing_mut().item_spacing.y = 4.;
         for (page, icon, title) in [
             (Page::Wallpapers, glyph::IMAGES, tr!("Wallpapers")),
+            (Page::Change, glyph::CLOCK_CLOCKWISE, tr!("Automatic")),
             (Page::Performance, glyph::GAUGE, tr!("Performance")),
             (Page::Settings, glyph::SLIDERS_HORIZONTAL, tr!("Settings")),
         ] {
@@ -349,6 +355,7 @@ impl Panel {
         // Below the buttons: next to them it does not fit in a small window.
         self.theme.note(ui, tr!("Click one to apply it."));
         ui.add_space(14.);
+        self.monitor_tabs(ui);
         if self.wallpapers.is_empty() {
             self.theme.card(ui, |ui| {
                 ui.vertical_centered(|ui| {
@@ -367,14 +374,55 @@ impl Panel {
         let size = vec2(((width + gap) / columns - gap).min(380.), 0.);
         ui.spacing_mut().item_spacing = vec2(gap, gap);
         let all = self.wallpapers.clone();
+        let showing: Vec<_> = self.shown_on().iter().map(|m| self.config.wallpaper_on(m)).collect();
         for row in all.chunks(columns as usize) {
-            ui.horizontal(|ui| row.iter().for_each(|(id, name)| self.wallpaper(ui, size.x, id, name)));
+            ui.horizontal(|ui| row.iter().for_each(|(id, name)| self.wallpaper(ui, size.x, id, name, showing.contains(id))));
         }
     }
 
-    fn wallpaper(&mut self, ui: &mut Ui, width: f32, id: &str, name: &str) {
+    /// The monitors the page is about.
+    fn shown_on(&self) -> Vec<String> {
+        let on = self.monitors.iter().map(|m| m.0.clone()).filter(|m| !self.config.disabled_monitors.contains(m));
+        let all: Vec<_> = on.filter(|m| self.monitor.as_ref().is_none_or(|one| one == m)).collect();
+        // If none was detected, what the settings say for any.
+        if all.is_empty() { vec![String::new()] } else { all }
+    }
+
+    /// With several monitors, for which one to choose.
+    fn monitor_tabs(&mut self, ui: &mut Ui) {
+        let on: Vec<_> = self.monitors.iter().filter(|m| !self.config.disabled_monitors.contains(&m.0)).cloned().collect();
+        if self.monitor.as_ref().is_some_and(|m| !on.iter().any(|o| o.0 == *m)) || on.len() < 2 {
+            self.monitor = None;
+        }
+        if on.len() < 2 {
+            return;
+        }
         let t = self.theme;
-        let on = self.config.wallpaper == id;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8., 8.);
+            let all = (None, tr!("All monitors").to_string(), String::new());
+            for (monitor, name, note) in [all].into_iter().chain(on.into_iter().map(|(m, note)| (Some(m.clone()), m, note))) {
+                let now = self.monitor == monitor;
+                let text = RichText::new(editor::with_icon(if monitor.is_none() { glyph::SQUARES_FOUR } else { glyph::MONITOR }, &name)).color(if now { t.on_accent } else { t.text });
+                let r = ui.add(egui::Button::new(text).truncate().fill(if now { t.accent } else { t.card }).min_size(vec2(0., 34.)));
+                r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, now, &name));
+                let r = if note.is_empty() { r } else { r.on_hover_text(note) };
+                if r.clicked() {
+                    self.monitor = monitor;
+                }
+            }
+        });
+        if let Some(m) = self.monitor.clone().filter(|m| self.config.monitor_wallpapers.contains_key(m)) {
+            ui.add_space(4.);
+            if ui.button(tr!("Same as the other monitors")).clicked() {
+                self.config.monitor_wallpapers.remove(&m);
+            }
+        }
+        ui.add_space(12.);
+    }
+
+    fn wallpaper(&mut self, ui: &mut Ui, width: f32, id: &str, name: &str, on: bool) {
+        let t = self.theme;
         let picture = width * 9. / 16.;
         let (rect, r) = ui.allocate_exact_size(vec2(width, picture + 52.), Sense::click());
         r.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), on, tr!("Wallpaper {0}", name)));
@@ -412,10 +460,12 @@ impl Panel {
             self.in_background(move || Event::Exported(system::share(&id)));
         }
         foot.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(strong(name, 15.)).truncate()));
-        if r.clicked() && !on {
-            self.config.wallpaper = id.into();
-            self.unsaved = true;
-            self.say(tr!("Now showing “{0}”", name));
+        // In use on one monitor, it can still be chosen for all.
+        let whole = on && self.shown_on().iter().all(|m| self.config.wallpaper_on(m) == id);
+        if r.clicked() && (!whole || self.config.change != Change::Never) {
+            let stops = self.monitor.is_none() && self.config.change != Change::Never;
+            self.apply(id.into());
+            self.say(if stops { tr!("Now showing “{0}”. It no longer changes by itself", name) } else { tr!("Now showing “{0}”", name) });
         }
     }
 
@@ -600,6 +650,8 @@ impl Panel {
         let (yes, no) = modal.inner;
         if yes {
             self.thumbs.remove(&id);
+            self.config.forget(&id);
+            self.unsaved |= self.broken_config.is_none();
             self.in_background(move || Event::Done(system::trash(&id).map(|_| Some(tr!("“{0}” is in the trash", name)))));
         }
         if yes || no || modal.should_close() {
@@ -671,6 +723,11 @@ impl Panel {
                     }
                     match self.page {
                         Page::Wallpapers => self.wallpapers(ui),
+                        Page::Change => {
+                            self.title(ui, tr!("Automatic"), tr!("The wallpaper can change by itself."));
+                            ui.add_space(14.);
+                            change::page(ui, t, &mut self.config, &self.wallpapers);
+                        }
                         Page::Performance => self.performance(ui),
                         Page::Settings => self.settings(ui),
                     }
@@ -742,6 +799,7 @@ fn main() -> eframe::Result {
 mod tests {
     use super::*;
     use egui::{Shape, epaint::ClippedShape, vec2};
+    use vitral::config::Slot;
 
     const LONG: &str = "An extremely long wallpaper name that nobody should choose but someone will";
     const UNBROKEN: &str = "IMG_20261224_WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
@@ -805,7 +863,7 @@ mod tests {
     fn panel_overflows() -> Vec<String> {
         let ctx = egui::Context::default();
         let mut bad = Vec::new();
-        for page in [Page::Wallpapers, Page::Performance, Page::Settings] {
+        for page in [Page::Wallpapers, Page::Change, Page::Performance, Page::Settings] {
             for case in 0..6 {
                 for width in [640., 700., 780., 900., 1000., 1280., 1920.] {
                     let mut p = Panel::new(&ctx);
@@ -813,6 +871,12 @@ mod tests {
                     p.wallpapers = [("lake", "Aurora lake"), ("a", LONG), ("b", UNBROKEN)].map(|(a, b)| (a.into(), b.into())).into();
                     p.monitors = vec![("DP-2".into(), "LC27T55, 1920 × 1080".into()), ("HDMI-A-1".into(), format!("{UNBROKEN}, 3840 × 2160"))];
                     p.state = State { running: case != 1, at_login: true, cpu_ns: Some(1), memory: Some(536_870_912) };
+                    p.config.change = [Change::Never, Change::Turns, Change::Schedule][case % 3];
+                    p.config.schedule = ["07:00", "20:00"].map(|t| Slot { from: t.into(), wallpaper: if case == 2 { UNBROKEN } else { "a" }.into() }).into();
+                    if case > 2 {
+                        p.monitor = Some("HDMI-A-1".into());
+                        p.config.monitor_wallpapers.insert("HDMI-A-1".into(), "a".into());
+                    }
                     p.cpu = Some(100.4);
                     p.notice = Status { cpu: Some(100), gpu: (case != 2).then_some(100), pause: [None, None, Some("cpu"), Some("gpu"), Some("game"), None][case].map(Into::into), pid: 1 };
                     match case {
@@ -852,8 +916,9 @@ mod tests {
     }
 
     #[test]
-    fn smoothness_is_translated() {
-        assert!(SMOOTHNESS.iter().all(|s| i18n::missing(s.1).is_empty() && i18n::missing(s.2).is_empty()));
+    fn tables_are_translated() {
+        let texts = SMOOTHNESS.iter().flat_map(|s| [s.1, s.2]).chain(change::CHANGES.iter().flat_map(|c| [c.1, c.2])).chain(change::EVERY.iter().map(|e| e.1));
+        texts.for_each(|t| assert!(i18n::missing(t).is_empty(), "{t}"));
     }
 
     #[test]
