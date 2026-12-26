@@ -51,6 +51,9 @@ impl Processes for Os {
     fn limit_memory(bytes: u64) -> Result<(), String> {
         system::limit(bytes, None)
     }
+
+    /// Windows does it by itself.
+    fn return_memory() {}
 }
 
 impl Load for Os {

@@ -43,6 +43,8 @@ pub trait Processes {
     fn quiet(cmd: &mut Command);
     /// From here on this process cannot use more memory than this.
     fn limit_memory(bytes: u64) -> Result<(), String>;
+    /// Gives back to the system what was already freed, like the images after they went to the graphics card.
+    fn return_memory();
 }
 
 pub trait Load {

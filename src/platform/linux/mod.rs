@@ -67,6 +67,12 @@ impl Processes for Os {
         // When it is exceeded Rust aborts the program: keep Plasma from reporting it as a Vitral crash.
         set_dumpable_behavior(DumpableBehavior::NotDumpable).map_err(|e| e.to_string())
     }
+
+    fn return_memory() {
+        #[cfg(target_env = "gnu")]
+        // SAFETY: it only touches memory nobody uses.
+        unsafe { libc::malloc_trim(0) };
+    }
 }
 
 impl Load for Os {
