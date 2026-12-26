@@ -39,7 +39,7 @@ const SMOOTHNESS: [(u32, &str, &str); 3] = [
 
 const DETAIL: [(u32, &str, &str); 3] = [
     (100, "Full", "Every pixel of the screen."),
-    (75, "Medium", "Almost the same, with half the work for the graphics card."),
+    (75, "Medium", "Almost the same, with half the work."),
     (50, "Low", "A quarter of the work: for 4K screens and laptops."),
 ];
 
