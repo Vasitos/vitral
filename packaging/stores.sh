@@ -51,7 +51,12 @@ EOF
 winget=stores/winget/manifests/v/Vasitos/Vitral/$version
 mkdir -p "$winget"
 manifest() {
-  { printf 'PackageIdentifier: Vasitos.Vitral\nPackageVersion: %s\n' "$version"; cat; printf 'ManifestType: %s\nManifestVersion: 1.10.0\n' "$1"; } > "$winget/Vasitos.Vitral$2.yaml"
+  {
+    echo "# yaml-language-server: \$schema=https://aka.ms/winget-manifest.$1.1.10.0.schema.json"
+    printf 'PackageIdentifier: Vasitos.Vitral\nPackageVersion: %s\n' "$version"
+    cat
+    printf 'ManifestType: %s\nManifestVersion: 1.10.0\n' "$1"
+  } > "$winget/Vasitos.Vitral$2.yaml"
 }
 manifest version '' << EOF
 DefaultLocale: en-US
