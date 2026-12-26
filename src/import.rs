@@ -57,7 +57,7 @@ pub fn run(input: &Path, output: &Path, cut: Cut) -> Result<String, String> {
         data.resize(start + cw * ch, 0);
         texpresso::Format::Bc3.compress(&cut, cw, ch, Default::default(), &mut data[start..]);
     }
-    let asset = Asset { canvas: [w as u32, h as u32], crop, frames: table, layers: unique.len() as u32, bc3: true, data };
+    let asset = Asset { canvas: [w as u32, h as u32], crop, frames: table, layers: unique.len() as u32, pixels: crate::asset::Pixels::Bc3, data, video: None };
     fs::write(output, asset.encode()).map_err(|e| format!("{}: {e}", output.display()))?;
     Ok(format!("{}: {} frames, {} distinct, {cw}x{ch}, {:.1} MB", output.display(), asset.frames.len(), asset.layers, asset.data.len() as f32 / 1e6))
 }

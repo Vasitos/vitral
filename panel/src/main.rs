@@ -225,7 +225,7 @@ impl Panel {
         self.adding = true;
         self.in_background(move || {
             let types = format!("*.vitral {}", system::IMAGES);
-            let file = file.map_or_else(|| Os::choose_file(tr!("Choose a shared wallpaper or an image"), &types), |f| Ok(Some(f)));
+            let file = file.map_or_else(|| Os::choose_file(tr!("Choose a shared wallpaper, an image or a video"), &types), |f| Ok(Some(f)));
             Event::Added(file.and_then(|f| f.map(|f| system::add(&f)).transpose()))
         });
     }
@@ -395,7 +395,7 @@ impl Panel {
                     self.edit(None);
                 }
                 let r = ui.add_enabled(free, egui::Button::new(tr!("Open file")).min_size(vec2(0., 40.)));
-                if r.on_hover_text(tr!("A shared wallpaper (.vitral), an image or a GIF")).clicked() {
+                if r.on_hover_text(tr!("A shared wallpaper (.vitral), an image, a GIF or a video")).clicked() {
                     self.add_file(None);
                 }
                 if !free {

@@ -5,6 +5,7 @@ use crate::{
     config::wallpapers,
     legacy::{MANIFEST, OLD_MANIFEST, manifest_file, read_manifest},
     scene::Scene,
+    video,
 };
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use std::{
@@ -56,7 +57,7 @@ pub(crate) fn acceptable(name: &str) -> Result<(), String> {
 }
 
 fn allowed(path: &Path) -> bool {
-    [MANIFEST, OLD_MANIFEST].iter().any(|m| path == Path::new(m)) || path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["glsl", "png", "svg", "tpz", "strip", "tira"].contains(&e))
+    [MANIFEST, OLD_MANIFEST].iter().any(|m| path == Path::new(m)) || path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["glsl", "png", "svg", "tpz", "strip", "tira"].contains(&e) || video::KINDS.iter().any(|k| k.0 == e))
 }
 
 /// What the manifest in `dir` names, with paths inside the folder.

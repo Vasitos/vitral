@@ -1,9 +1,10 @@
-//! `vitral add`: turns an image or a GIF into an installed wallpaper.
+//! `vitral add`: turns an image, a GIF or a video into an installed wallpaper.
 use crate::{
     asset::Asset,
     share,
     config::wallpapers,
     import::{self, Cut},
+    video,
     platform::{Os, Processes},
 };
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
@@ -35,6 +36,8 @@ pub fn bring(file: &Path, dir: &Path, cut: Cut) -> Result<String, String> {
     let to = match kind.as_str() {
         "gif" => "tpz",
         "svg" | "tpz" | "strip" | "tira" => &kind,
+        // It holds any kind of video.
+        _ if video::KINDS.iter().any(|k| k.0 == kind) => "mkv",
         _ => "png",
     };
     let name = free_name(dir, &slug(&file.file_stem().unwrap_or_default().to_string_lossy()), &format!(".{to}"));
@@ -42,6 +45,7 @@ pub fn bring(file: &Path, dir: &Path, cut: Cut) -> Result<String, String> {
     let done = match kind.as_str() {
         "gif" => import::run(file, &out, cut).map(drop),
         "svg" | "tpz" | "strip" | "tira" => fs::copy(file, &out).map(drop).map_err(|e| e.to_string()),
+        _ if video::kind(&out).is_some() => video::bring(file, &out),
         _ => convert(file, &out),
     };
     // Make sure it can really be drawn, not just copied.

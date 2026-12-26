@@ -62,7 +62,7 @@ impl Source for Cached<'_> {
             return Ok(g.info.clone());
         }
         let full = Asset::load(&file)?;
-        let info = Asset { data: Vec::new(), frames: full.frames.clone(), ..full };
+        let info = Asset { data: Vec::new(), frames: full.frames.clone(), video: full.video.clone(), ..full };
         let old = self.cache.insert(name.into(), Stored { modified, info, tex: None });
         self.leftover.extend(old.and_then(|g| g.tex));
         Ok(full)

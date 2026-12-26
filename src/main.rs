@@ -17,7 +17,8 @@ vitral: animated and interactive wallpapers
   vitral list                            installed wallpapers
   vitral use <wallpaper>                 changes the wallpaper (also the one on screen)
   vitral use <wallpaper> <monitor>       only on that monitor, like DP-2
-  vitral add <file>                      installs a .vitral, or makes a wallpaper from an image or a GIF
+  vitral add <file>                      installs a .vitral, or makes a wallpaper from an image, a GIF
+                                         or a video
   vitral gallery                         wallpapers other people share, to install with `get`
   vitral get <wallpaper>                 installs one from the gallery
   vitral share <wallpaper> <file>        saves the wallpaper in a single .vitral file

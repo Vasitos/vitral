@@ -511,6 +511,8 @@ pub struct Scene {
     /// The local time, from 0 to 24.
     pub hour: f32,
     pub time: f32,
+    /// For snapshots: waits for the videos instead of skipping what has not arrived.
+    pub patient: bool,
     last_beat: i64,
     rng: u32,
     events: Vec<String>,
@@ -545,6 +547,7 @@ const MAX_PARTICLES: usize = 3000;
 const MAX_COPIES: usize = 1000;
 /// All images together; the whole engine gets 512 MB.
 const MAX_IMAGE_BYTES: usize = 320 << 20;
+const MAX_VIDEOS: usize = 4;
 const MAX_TEXT: u64 = 1 << 20;
 
 fn check_memory(assets: &[Asset]) -> Result<(), String> {
@@ -631,9 +634,12 @@ impl Scene {
             }
             check_memory(&assets)?;
         }
+        if assets.iter().filter(|a| a.video.is_some()).count() > MAX_VIDEOS {
+            return Err(tr!("a wallpaper can have up to {0} videos", MAX_VIDEOS));
+        }
         // So they do not always come out the same in the same order; never zero, or the generator stays at zero.
         let rng = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(1, |d| d.subsec_nanos() | 1);
-        Ok(Scene { name: m.name, size: m.size, sharp: m.pixelated, assets, files, effects, changed: Vec::new(), layers, pointer: None, mouse: m.size.map(|v| v / 2.), clicked: m.size.map(|v| v / 2.), hour: i18n::hour(), time: 0., last_beat: 0, rng, events: Vec::new(), road: 0., pace: 0.3, level: 0 })
+        Ok(Scene { name: m.name, size: m.size, sharp: m.pixelated, assets, files, effects, changed: Vec::new(), layers, pointer: None, mouse: m.size.map(|v| v / 2.), clicked: m.size.map(|v| v / 2.), hour: i18n::hour(), time: 0., patient: false, last_beat: 0, rng, events: Vec::new(), road: 0., pace: 0.3, level: 0 })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -830,6 +836,11 @@ impl Scene {
         // It restarts long before an f32 loses its decimals.
         self.time = (self.time + dt) % 36_000.;
         self.hour = i18n::hour();
+        for (i, a) in self.assets.iter_mut().enumerate() {
+            if a.play(self.time, self.patient) && !self.changed.contains(&i) {
+                self.changed.push(i);
+            }
+        }
         let to = self.pointer.unwrap_or(self.size.map(|v| v / 2.));
         for (at, to) in self.mouse.iter_mut().zip(to) {
             *at += (to - *at) * (dt * 5.).min(1.);

@@ -34,6 +34,20 @@ The idea is to keep adding more without touching the code.
 - It comes from anyone: it is unpacked in a hidden folder, with a list of allowed types and a size limit, and only shows up if
   the engine can load it.
 
+**Videos, gallery and resources (2026-12-25)**
+- A video is an image layer whose frames come from the system's `ffmpeg`, in a process of its own: nothing to link, and a broken
+  file cannot take the engine down. It sends brightness and color apart (YUV) and the graphics card mixes them; converting them
+  in `ffmpeg` cost four times more than decoding. When nobody reads the pipe, `ffmpeg` stops by itself.
+- The type of the file is given to `ffmpeg`, never guessed: a playlist disguised as an `.mp4` could name other files.
+- The gallery is a folder of this repository: what goes in is reviewed in a pull request, and there is no server. The panel and
+  `vitral get` download it with the system's `curl`. The same for the notice of new versions, once a day and only with the panel open.
+- What does not change is not drawn again: each wallpaper tells whether something moved. If every monitor is covered, after
+  10 seconds it stops listening to the music too.
+- `unsafe` is only in the drawing (`gfx.rs`), the windows of each system and the limits on Windows; the compiler rejects it elsewhere, and
+  a test keeps the list. For the rest, libraries that already solve it.
+- NVIDIA's driver leaves an event per frame in Wayland's default queue, and nobody was reading it: 100 MB per hour. The engine
+  empties it once per second.
+
 ## Systems
 
 The scenes, the drawing, the music analysis and the interface are the same everywhere and know nothing about the system. What
@@ -72,7 +86,7 @@ wallpapers, and check that no language overflows a button or a card.
 Everything was in Spanish until 0.1.0. `src/legacy.rs` still reads those wallpapers and settings; nothing is written that way any more.
 
 **Discarded:** scripts in the wallpapers (they would have to be isolated and use more), `.so` libraries as extensions (they could do
-anything on your computer), a QML plugin for Plasma (it lives inside plasmashell), looping video (it does not react), wgpu (more
-memory for the same).
+anything on your computer), a QML plugin for Plasma (it lives inside plasmashell), wgpu (more memory for the same), decoding video on
+the graphics card (it saves little and takes three times the memory).
 
-**Out of scope for now:** a store, Wallpaper Engine wallpapers, X11, GNOME (it has no layer-shell), a different wallpaper on each monitor.
+**Out of scope for now:** Wallpaper Engine wallpapers, X11, GNOME (it has no layer-shell), the sound of the videos.

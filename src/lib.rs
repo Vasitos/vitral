@@ -21,6 +21,7 @@ pub mod bundled;
 pub mod scene;
 pub mod stage;
 pub mod turn;
+pub mod video;
 
 use platform::{Os, Processes};
 use std::{process::Command, thread};

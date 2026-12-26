@@ -55,7 +55,7 @@ It works on Wayland with KDE Plasma, Hyprland, Sway and others that have `wlr-la
 Then open **Vitral** from the menu: the first time, the wallpaper turns on by itself. To have it start with your session, turn
 that on in **Settings** (`install.sh` already does).
 
-Vitral uses systemd, PipeWire (`pw-record`), `playerctl`, `gio`, `curl`, and `kdialog` or `zenity` to choose files. `install.sh` installs
+Vitral uses systemd, PipeWire (`pw-record`), `playerctl`, `gio`, `curl`, `ffmpeg` for videos (optional), and `kdialog` or `zenity` to choose files. `install.sh` installs
 only for your user, and `install.sh --uninstall` removes it: do that before changing to a package, or your user's copy will keep running.
 
 Updating replaces the wallpapers and pieces that come with Vitral, never yours, even if they have the same name.
@@ -88,7 +88,7 @@ memory there). The system enforces them even if a wallpaper goes wrong.
 
 **Create** opens the editor; the pencil on each card edits that wallpaper. The ones that come with Vitral open as a copy of yours.
 
-1. **Add** puts in a layer: your image or GIF, text, a clock, rain, music bars, confetti and more.
+1. **Add** puts in a layer: your image, GIF or video, text, a clock, rain, music bars, confetti and more.
 2. Drag it in the preview, resize it from the corners, and change the rest on the right.
 3. **Try it** lets you use the wallpaper as on the desktop, with the music you choose next to it.
 4. **Set as wallpaper** saves it and puts it on.
@@ -102,6 +102,16 @@ memory there). The system enforces them even if a wallpaper goes wrong.
 
 The editor does not keep the comments of a `wallpaper.toml` written by hand: the first time, it leaves the original
 next to it, in `wallpaper.before.toml`.
+
+### Videos
+
+**Open file** also makes a wallpaper from an MP4, WebM, MKV or MOV, and in the editor a video is one more image: it can have effects, a
+clock or buttons on top. They need `ffmpeg` (`sudo apt install ffmpeg`, `sudo dnf install ffmpeg-free`, `sudo pacman -S ffmpeg`, or
+`winget install ffmpeg` on Windows).
+
+The copy has no sound and no camera data, such as where it was recorded. If it is larger than 2560 pixels or goes over 30 frames per second,
+it is also made lighter once, so it does not use more every day. A 1080p video uses about 20% of one core, more than the
+other wallpapers, and nothing while it is covered.
 
 ## Share a wallpaper
 
@@ -139,7 +149,8 @@ cannot read files or run programs, but a badly made one can load the graphics ca
 ```
 vitral list               installed wallpapers
 vitral use <wallpaper>    changes the wallpaper right away
-vitral add photo.jpg      makes a wallpaper from an image or a GIF, or installs a .vitral
+vitral add photo.jpg      makes a wallpaper from an image, a GIF or a video, or installs a .vitral
+vitral gallery            wallpapers to download, and with `vitral get <wallpaper>` it installs one
 vitral share <wallpaper> x.vitral     saves a wallpaper in a single file
 vitral snapshot <wallpaper> x.png music    tries a wallpaper without putting it on
 ```
@@ -151,11 +162,17 @@ The settings are in `~/.config/vitral/config.toml` (on Windows, `%APPDATA%\vitra
 | `language` | `""` | `en`, `es`, `pt`, `fr` or `de`; empty is the one of the system |
 | `wallpaper` | `"lake"` | Name of the wallpaper's folder |
 | `fps` | `30` | Frames per second at most, from 5 to 60 |
+| `detail` | `100` | How many pixels are drawn, in percent of each side of the screen, from 25 to 100 |
+| `updates` | `true` | Whether the panel asks GitHub for new versions, once a day |
 | `brightness` | `1.0` | From 0.2 to 1.0 |
 | `pause_in_games` | `true` | Pauses with something fullscreen (on Linux, only in Plasma) |
 | `pause_on_load` | `true` | Pauses when the computer is busy and comes back by itself when it is not |
 | `cpu_limit`, `gpu_limit` | `85` | The percentage at which it pauses, from 20 to 100 |
 | `music`, `clicks`, `icons` | `true` | React to the music, to clicks, and show the icons (this one only on Linux) |
+| `change` | `"never"` | `"turns"` changes every `change_every` minutes, and `"schedule"` by the time of day |
+| `playlist` | `[]` | The ones that take turns; empty is all of them |
+| `schedule` | `[]` | For example `[{ from = "07:00", wallpaper = "lake" }]` |
+| `monitor_wallpapers` | `{}` | For example `{ DP-3 = "comet" }`; the rest show `wallpaper` |
 | `disabled_monitors` | `[]` | For example `["DP-3"]`, or `["DISPLAY2"]` on Windows |
 
 On Linux the icons come from `~/Desktop`, on the monitor at position 0,0; double click to open. On Windows they are still
@@ -171,7 +188,7 @@ wallpaper wakes it for 30 seconds, unless something is fullscreen.
 
 The editor writes this file, and it can also be written by hand. Create `~/.local/share/vitral/wallpapers/<name>/wallpaper.toml`
 (on Windows, `%APPDATA%\vitral\wallpapers`). Vitral reloads by itself when you save it. Images can be PNG, SVG, `.tpz`
-(animations, from a GIF) or `.strip` (a PNG with square frames in a row). With `pixelated = true` at the top of the file,
+(animations, from a GIF), `.strip` (a PNG with square frames in a row) or a video. With `pixelated = true` at the top of the file,
 pixel art is enlarged without smoothing:
 
 ```bash

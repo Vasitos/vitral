@@ -142,7 +142,7 @@ impl Editor {
         self.busy = true;
         let (tx, ctx, dir) = (self.sender.clone(), ctx.clone(), self.doc.dir.clone());
         thread::spawn(move || {
-            let file = Os::choose_file(tr!("Choose an image or a GIF"), system::IMAGES).and_then(|f| f.map(|f| install::bring(f.as_ref(), &dir, cut)).transpose());
+            let file = Os::choose_file(tr!("Choose an image, a GIF or a video"), system::IMAGES).and_then(|f| f.map(|f| install::bring(f.as_ref(), &dir, cut)).transpose());
             let _ = tx.send(Incoming::File(to, file));
             ctx.request_repaint();
         });

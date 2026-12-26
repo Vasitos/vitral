@@ -1,11 +1,21 @@
 //! Images: PNG, SVG, `.tpz` (animations compressed as BC3, premultiplied alpha) and `.strip` (PNG with frames in a row).
+use crate::video::{self, Video};
 use resvg::usvg;
-use std::{fs, path::Path, sync::LazyLock};
+use std::{fs, path::Path, sync::{Arc, LazyLock, Mutex, PoisonError}};
 
 pub const MAGIC: &[u8; 4] = b"TPZ1";
 /// The most an opened image can take: 8K. A file of a few bytes can ask for a huge one.
 /// shortcut: photos embedded in an SVG are not counted; for `.vitral` files the memory limit in `install` takes care of it.
 const LIMIT: u64 = 7680 * 4320 * 4;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pixels {
+    Rgba,
+    Bc3,
+    /// Brightness and two colors at half the size, one after the other: how videos come. In small ones the colors mean
+    /// something else (BT.601, not BT.709), and in `full` ones the brightness does.
+    Yuv { full: bool, small: bool },
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
@@ -20,18 +30,24 @@ pub struct Asset {
     pub crop: [u32; 4],
     pub frames: Vec<Frame>,
     pub layers: u32,
-    pub bc3: bool,
+    pub pixels: Pixels,
     pub data: Vec<u8>,
+    /// Where new frames come from. The editor keeps it while the wallpaper changes.
+    pub video: Option<Arc<Mutex<Video>>>,
 }
 
 impl Asset {
     pub fn rgba(w: u32, h: u32, data: Vec<u8>) -> Self {
         let frames = vec![Frame { tex: 0, ms: 1000 }];
-        Asset { canvas: [w, h], crop: [0, 0, w, h], frames, layers: 1, bc3: false, data }
+        Asset { canvas: [w, h], crop: [0, 0, w, h], frames, layers: 1, pixels: Pixels::Rgba, data, video: None }
     }
 
     pub fn load(path: &Path) -> Result<Self, String> {
         let err = |e: std::io::Error| format!("{}: {e}", path.display());
+        if video::kind(path).is_some() {
+            fs::metadata(path).map_err(err)?;
+            return Video::open(path).map(Self::playing).map_err(|e| format!("{}: {e}", path.display()));
+        }
         if fs::metadata(path).map_err(err)?.len() > LIMIT {
             return Err(tr!("{0}: too big", path.display()));
         }
@@ -45,9 +61,33 @@ impl Asset {
                 let image_href = usvg::ImageHrefResolver { resolve_string: Box::new(|_, _, _| None), ..Default::default() };
                 render_svg(&bytes, &usvg::Resolvers { image_href, ..Default::default() })
             }
-            _ => Err(tr!("unsupported format (use png, svg, tpz or strip)").into()),
+            _ => Err(tr!("unsupported format (use png, svg, tpz, strip, mp4 or webm)").into()),
         }
         .map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    fn playing(v: Video) -> Self {
+        let image = Self::rgba(v.size[0], v.size[1], v.black());
+        Asset { layers: 3, pixels: Pixels::Yuv { full: v.full, small: v.size[1] < 720 }, video: Some(Arc::new(Mutex::new(v))), ..image }
+    }
+
+    /// Takes the video's frame for this moment. Tells whether there is a new one.
+    pub fn play(&mut self, now: f32, wait: bool) -> bool {
+        let new = self.video.as_ref().and_then(|v| v.lock().unwrap_or_else(PoisonError::into_inner).frame(now, wait));
+        let is_new = new.is_some();
+        if let Some(new) = new {
+            self.drop_data();
+            self.data = new;
+        }
+        is_new
+    }
+
+    /// It is already on the graphics card.
+    pub fn drop_data(&mut self) {
+        let data = std::mem::take(&mut self.data);
+        if let Some(v) = self.video.as_ref().filter(|_| !data.is_empty()) {
+            v.lock().unwrap_or_else(PoisonError::into_inner).give_back(data);
+        }
     }
 
     /// A PNG with square frames side by side, for pixel art.
@@ -114,7 +154,7 @@ impl Asset {
         if data.len() != expected || frames.iter().any(|f| f.tex as u32 >= layers) {
             return Err(bad());
         }
-        Ok(Asset { canvas: [u(0)?, u(1)?], crop, frames, layers, bc3: true, data })
+        Ok(Asset { canvas: [u(0)?, u(1)?], crop, frames, layers, pixels: Pixels::Bc3, data, video: None })
     }
 }
 
@@ -214,8 +254,9 @@ mod tests {
             crop: [4, 4, 8, 4],
             frames: vec![Frame { tex: 1, ms: 40 }, Frame { tex: 0, ms: 80 }],
             layers: 2,
-            bc3: true,
+            pixels: Pixels::Bc3,
             data: (0..64).collect(),
+            video: None,
         };
         let bytes = a.encode();
         let b = Asset::decode(&bytes).unwrap();

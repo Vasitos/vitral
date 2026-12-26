@@ -45,6 +45,7 @@ overrides:
       - xdg-utils
       - curl
     recommends: [playerctl, kdialog | zenity]
+    suggests: [ffmpeg]
   rpm:
     # What the program opens, not the name of a package: that way they serve Fedora and openSUSE.
     depends:
@@ -58,6 +59,7 @@ overrides:
       - /usr/bin/xdg-open
       - /usr/bin/curl
     recommends: [playerctl]
+    suggests: [/usr/bin/ffmpeg]
   archlinux:
     depends: [gcc-libs, libglvnd, wayland, libxkbcommon, pipewire-audio, fontconfig, glib2, xdg-utils, curl]
-    recommends: [playerctl, kdialog, zenity]
+    recommends: [playerctl, kdialog, zenity, ffmpeg]

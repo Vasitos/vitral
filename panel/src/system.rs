@@ -33,7 +33,7 @@ pub fn get(id: &str) -> Result<String, String> {
     run(&engine().to_string_lossy(), &["get", id])
 }
 
-pub const IMAGES: &str = "*.png *.jpg *.jpeg *.webp *.gif *.svg *.tpz *.strip *.tira";
+pub const IMAGES: &str = "*.png *.jpg *.jpeg *.webp *.gif *.svg *.tpz *.strip *.tira *.mp4 *.webm *.mkv *.mov";
 
 /// Asks where and saves the wallpaper in a single file. Returns the name it ended up with.
 pub fn share(id: &str) -> Result<Option<String>, String> {

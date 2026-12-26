@@ -1,6 +1,6 @@
 //! Draws the scene's `Quad`s with OpenGL ES 3. Everything uses premultiplied alpha.
 use crate::{
-    asset::Asset,
+    asset::{Asset, Pixels},
     audio::Snapshot,
     effect::{self, Effect},
     scene::{Paint, Quad, Scene},
@@ -27,13 +27,22 @@ void main() {
 const FRAG: &str = r#"precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray u_tex;
-uniform float u_layer; // negative: light without a texture
+uniform float u_layer; // -1: light without a texture; -2 to -5: video
 uniform vec4 u_color;
 uniform float u_add;
 in vec2 uv;
 out vec4 color;
 void main() {
-    if (u_layer < 0.0) {
+    if (u_layer < -1.5) {
+        // Its colors fill only the first quarter of their layers.
+        vec2 at = min(uv * 0.5, 0.5 - 0.5 / vec2(textureSize(u_tex, 0).xy));
+        vec3 c = vec3(texture(u_tex, vec3(uv, 0.0)).r, texture(u_tex, vec3(at, 1.0)).r, texture(u_tex, vec3(at, 2.0)).r);
+        c -= vec3(16.0, 128.0, 128.0) / 255.0;
+        c = u_layer < -3.5 ? c + vec3(16.0 / 255.0, 0.0, 0.0) : c * vec3(255.0 / 219.0, vec2(255.0 / 224.0));
+        bool small = mod(-u_layer, 2.0) > 0.5;
+        vec4 k = small ? vec4(1.402, 0.34414, 0.71414, 1.772) : vec4(1.5748, 0.18732, 0.46812, 1.8556);
+        color = vec4(clamp(vec3(c.x + k.x * c.z, c.x - k.y * c.y - k.z * c.z, c.x + k.w * c.y), 0.0, 1.0), 1.0);
+    } else if (u_layer < 0.0) {
         float d = clamp(1.0 - length(uv * 2.0 - 1.0), 0.0, 1.0);
         color = vec4(d * d);
     } else {
@@ -182,19 +191,41 @@ impl Gfx {
                     return Err(e);
                 }
             }
-            a.data = Vec::new();
+            a.drop_data();
         }
         Ok(all)
     }
 
-    /// Uploads again the texts that changed, like the time.
+    /// Uploads again what changed, like the time or a video.
     pub fn refresh(&self, scene: &mut Scene, tex: &mut [glow::Texture]) -> Result<(), String> {
         for i in std::mem::take(&mut scene.changed) {
-            let new = self.upload(&scene.assets[i], scene.sharp)?;
-            self.delete(std::mem::replace(&mut tex[i], new));
-            scene.assets[i].data = Vec::new();
+            if scene.assets[i].video.is_some() {
+                self.fill(tex[i], &scene.assets[i]);
+            } else {
+                let new = self.upload(&scene.assets[i], scene.sharp)?;
+                self.delete(std::mem::replace(&mut tex[i], new));
+            }
+            scene.assets[i].drop_data();
         }
         Ok(())
+    }
+
+    /// Puts a frame of a video over the previous one.
+    fn fill(&self, tex: glow::Texture, a: &Asset) {
+        let (w, h) = (a.crop[2] as usize, a.crop[3] as usize);
+        let Some((light, colors)) = a.data.split_at_checked(w * h) else { return };
+        let gl = &self.gl;
+        unsafe {
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(tex));
+            // Rows of any length, not only multiples of four.
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            let planes = [(light, w, h)].into_iter().chain(colors.chunks_exact(w * h / 4).map(|c| (c, w / 2, h / 2)));
+            for (z, (px, w, h)) in planes.enumerate() {
+                let px = glow::PixelUnpackData::Slice(Some(px));
+                gl.tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, 0, 0, z as i32, w as i32, h as i32, 1, glow::RED, glow::UNSIGNED_BYTE, px);
+            }
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+        }
     }
 
     /// `sharp`: when enlarged, pixels stay visible instead of being smoothed.
@@ -209,20 +240,25 @@ impl Gfx {
             let tex = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(tex));
             let layer_len = a.data.len() / n as usize;
-            let native = a.bc3 && self.s3tc;
-            gl.tex_storage_3d(glow::TEXTURE_2D_ARRAY, 1, if native { BC3 } else { glow::RGBA8 }, w, h, n);
-            for (z, px) in a.data.chunks_exact(layer_len).enumerate() {
+            let bc3 = a.pixels == Pixels::Bc3;
+            let native = bc3 && self.s3tc;
+            let video = matches!(a.pixels, Pixels::Yuv { .. });
+            gl.tex_storage_3d(glow::TEXTURE_2D_ARRAY, 1, if native { BC3 } else if video { glow::R8 } else { glow::RGBA8 }, w, h, n);
+            if video {
+                self.fill(tex, a);
+            }
+            for (z, px) in a.data.chunks_exact(layer_len.max(1)).enumerate().filter(|_| !video) {
                 if native {
                     let px = glow::CompressedPixelUnpackData::Slice(px);
                     gl.compressed_tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, 0, 0, z as i32, w, h, 1, BC3, px);
                     continue;
                 }
                 let mut plain = Vec::new();
-                if a.bc3 {
+                if bc3 {
                     plain.resize((w * h * 4) as usize, 0);
                     texpresso::Format::Bc3.decompress(px, w as usize, h as usize, &mut plain);
                 }
-                let px = glow::PixelUnpackData::Slice(Some(if a.bc3 { &plain } else { px }));
+                let px = glow::PixelUnpackData::Slice(Some(if bc3 { &plain } else { px }));
                 gl.tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, 0, 0, z as i32, w, h, 1, glow::RGBA, glow::UNSIGNED_BYTE, px);
             }
             for (k, v) in [
@@ -310,7 +346,10 @@ impl Gfx {
                 match q.tex {
                     Paint::Light => {}
                     Paint::Image(t) => {
-                        layer = q.layer as f32;
+                        layer = match scene.and_then(|(s, _)| s.assets.get(t)).map(|a| a.pixels) {
+                            Some(Pixels::Yuv { full, small }) => -2. - small as u8 as f32 - 2. * full as u8 as f32,
+                            _ => q.layer as f32,
+                        };
                         gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(tex[t]));
                     }
                     Paint::Effect(i) => {
@@ -359,6 +398,7 @@ impl Gfx {
         mut save: impl FnMut(i32, i32, Vec<u8>) -> Result<(), String>,
     ) -> Result<(), String> {
         let mut tex = self.load(&mut scene)?;
+        scene.patient = true;
         let [w, h] = scene.size;
         let step = 1. / 30.;
         let steps = (secs / step) as usize;
