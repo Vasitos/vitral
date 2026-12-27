@@ -7,7 +7,7 @@ float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32)
 float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    return mix(mix(hash(i), hash(floor(i + vec2(1.5, 0.5))), f.x), mix(hash(floor(i + vec2(0.5, 1.5))), hash(floor(i + vec2(1.5, 1.5))), f.x), f.y);
 }
 float cloud(vec2 p) {
     float v = 0.0, a = 0.5;
@@ -48,13 +48,16 @@ vec4 effect(vec2 uv) {
     float ratio = size.x / size.y;
     vec2 p = (uv - 0.5) * vec2(ratio, 1.0), look = (mouse - 0.5) * 0.02;
     vec3 c = vec3(0.012, 0.014, 0.035);
+    vec2 o = p - vec2(0.38, 1.22) + look * 2.0;
+    float R = 1.02, d = length(o) - R;
+    // Behind the planet there is nothing to work out.
+    if (d > -0.003) {
     float n = cloud(p * 2.1 + 5.0 + look), m = cloud(p * 3.4 - 2.0 + n);
     c += nebula * pow(n, 2.2) * 0.9 + air * 0.35 * pow(m, 4.0) + nebula.zxy * 0.25 * pow(m * n, 2.0);
     c += stars(p + look);
+    }
 
     // The planet turns below.
-    vec2 o = p - vec2(0.38, 1.22) + look * 2.0;
-    float R = 1.02, d = length(o) - R;
     c += air * (0.55 * exp(-max(d, 0.0) * 16.0) + 0.20 * exp(-max(d, 0.0) * 4.5)) * (1.0 + 0.4 * bass) * smoothstep(-1.1, 0.4, -o.y - o.x * 0.5 + 0.2);
     if (d < 0.004) {
         vec3 s = vec3(o / R, sqrt(max(1.0 - dot(o, o) / (R * R), 0.0)));
@@ -72,8 +75,10 @@ vec4 effect(vec2 uv) {
     // A small moon.
     vec2 l = p - vec2(-0.62, -0.28) + look * 0.5;
     float ld = length(l) - 0.055;
+    if (ld < 0.001) {
     vec3 gray = vec3(0.72, 0.70, 0.76) * (0.75 + 0.35 * noise(l * 60.0)) * clamp(dot(vec3(l / 0.055, sqrt(max(1.0 - dot(l, l) / 0.003025, 0.0))), normalize(vec3(-0.6, -0.5, 0.5))) * 1.3, 0.03, 1.0);
     c = mix(c, gray, 1.0 - smoothstep(-0.001, 0.001, ld));
+    }
 
     // The astronaut drifts and turns slowly.
     vec2 at = vec2(-0.12 + 0.05 * sin(time * 0.17), -0.055 + 0.035 * sin(time * 0.23 + 1.0)) - look * 3.0;

@@ -12,6 +12,10 @@ Restart=on-failure
 RestartSec=3
 # Images are asked for apart, so their memory goes back to the system once they are on the graphics card.
 Environment=MALLOC_MMAP_THRESHOLD_=131072 MALLOC_ARENA_MAX=2
+# NVIDIA: the cache every program shares fills up and forgets. Without its shaders there, each start compiles them again and
+# keeps 50 MB of the compiler in memory.
+CacheDirectory=vitral/gl
+Environment=__GL_SHADER_DISK_CACHE_PATH=%C/vitral/gl
 # System limits: whatever happens, vitral cannot overload the computer.
 CPUQuota=50%
 MemoryHigh=384M

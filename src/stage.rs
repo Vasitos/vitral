@@ -16,8 +16,10 @@ pub struct Show {
     quads: Vec<Quad>,
     /// The ones of the previous frame, to notice when nothing moves.
     before: Vec<Quad>,
-    /// Goes up every time there is something new to see.
+    /// Changes every time there is something new to see; no two wallpapers have the same one.
     pub version: u64,
+    /// More than one monitor will ask for this frame.
+    shared: bool,
     edited: Option<SystemTime>,
 }
 
@@ -30,13 +32,15 @@ impl Show {
     pub fn paint(&self, gfx: &mut Gfx, size: [f32; 2], detail: u32, audio: &Snapshot) -> Result<(), String> {
         // Enlarging pixel art would blur it.
         let detail = if self.scene.sharp { 100 } else { detail };
-        gfx.frame(size, detail, |g| g.draw(self.view(size), size[0], size[1], &self.tex, &self.quads, Some((&self.scene, audio))))
+        gfx.frame(size, detail, self.shared.then_some(self.version), |g| g.draw(self.view(size), size[0], size[1], &self.tex, &self.quads, Some((&self.scene, audio))))
     }
 }
 
 #[derive(Default)]
 pub struct Stage {
     shows: Vec<Show>,
+    /// How many versions there have been, among all.
+    versions: u64,
     /// The ones that could not be loaded, and when they were last touched: they are tried again after a change.
     broken: HashMap<String, Option<SystemTime>>,
 }
@@ -120,8 +124,10 @@ impl Stage {
                 let old = std::mem::replace(&mut self.shows[i].tex, tex);
                 old.into_iter().for_each(|t| gfx.delete(t));
                 (self.shows[i].scene, self.shows[i].edited) = (scene, edited);
+                // So the next frame counts as new even if everything is in the same place.
+                self.shows[i].quads.clear();
             }
-            None => self.shows.push(Show { id: id.into(), on: Vec::new(), scene, tex, quads: Vec::new(), before: Vec::new(), version: 0, edited }),
+            None => self.shows.push(Show { id: id.into(), on: Vec::new(), scene, tex, quads: Vec::new(), before: Vec::new(), version: 0, shared: false, edited }),
         }
         Ok(())
     }
@@ -136,7 +142,12 @@ impl Stage {
 
     /// Moves forward the wallpapers of the monitors that will be drawn.
     pub fn step(&mut self, gfx: &Gfx, drawn: impl Fn(&str) -> bool, dt: f32, audio: &Snapshot, brightness: f32) -> Result<(), String> {
-        for s in self.shows.iter_mut().filter(|s| s.on.iter().any(|m| drawn(m))) {
+        for s in &mut self.shows {
+            let monitors = s.on.iter().filter(|m| drawn(m)).count();
+            if monitors == 0 {
+                continue;
+            }
+            s.shared = monitors > 1;
             s.scene.update(dt, audio);
             let mut new = !s.scene.changed.is_empty();
             gfx.refresh(&mut s.scene, &mut s.tex)?;
@@ -148,7 +159,10 @@ impl Stage {
                 q.color[..3].iter_mut().for_each(|c| *c *= brightness);
             }
             new |= s.quads != s.before || s.quads.iter().any(|q| matches!(q.tex, Paint::Effect(_)) && q.color[3] > 0.);
-            s.version += new as u64;
+            if new {
+                self.versions += 1;
+                s.version = self.versions;
+            }
         }
         Ok(())
     }

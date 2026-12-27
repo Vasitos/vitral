@@ -8,7 +8,7 @@ float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32)
 float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    return mix(mix(hash(i), hash(floor(i + vec2(1.5, 0.5))), f.x), mix(hash(floor(i + vec2(0.5, 1.5))), hash(floor(i + vec2(1.5, 1.5))), f.x), f.y);
 }
 
 // Bright lines that sunlight draws on the bottom.
@@ -94,6 +94,19 @@ vec4 pad(vec2 p, vec2 at, float r, float turn, float flower) {
 vec4 effect(vec2 uv) {
     float ratio = size.x / size.y, t = time * speed;
     vec2 p = (uv - 0.5) * vec2(ratio, 1.0);
+    // The leaves go on top: under them there is nothing to work out.
+    float bob = 0.004 * sin(time * 0.6), x = ratio * 0.5;
+    vec4 pads[7];
+    float open = 1.0;
+    pads[0] = pad(p, vec2(-x + 0.13, -0.36 + bob), 0.150, 0.6, 0.075); open *= 1.0 - pads[0].a;
+    pads[1] = pad(p, vec2(-x + 0.36, -0.44 - bob), 0.095, 2.6, 0.0); open *= 1.0 - pads[1].a;
+    pads[2] = pad(p, vec2(-x + 0.05, -0.13 - bob), 0.080, 4.4, 0.0); open *= 1.0 - pads[2].a;
+    pads[3] = pad(p, vec2(x - 0.16, 0.34 - bob), 0.165, 3.6, 0.085); open *= 1.0 - pads[3].a;
+    pads[4] = pad(p, vec2(x - 0.40, 0.43 + bob), 0.105, 1.2, 0.0); open *= 1.0 - pads[4].a;
+    pads[5] = pad(p, vec2(x - 0.06, 0.09 + bob), 0.090, 5.3, 0.0); open *= 1.0 - pads[5].a;
+    pads[6] = pad(p, vec2(x - 0.12, -0.45 + bob), 0.110, 2.0, 0.055); open *= 1.0 - pads[6].a;
+    vec3 c = vec3(0);
+    if (open > 0.0) {
     // Rings where the water was touched, and where drops fall by themselves.
     vec2 away = p - (touch - 0.5) * vec2(ratio, 1.0);
     float d = length(away), front = since * 0.32;
@@ -106,7 +119,7 @@ vec4 effect(vec2 uv) {
     }
     vec2 w = p + vec2(sin(p.y * 9.0 + time * 0.7), cos(p.x * 8.0 - time * 0.6)) * 0.004 + (d > 0.001 ? away / d : vec2(0)) * ring * 0.012;
 
-    vec3 c = water * (0.75 + 0.55 * noise(w * 3.0 + 4.0)) * (1.15 - 0.55 * dot(p, p));
+    c = water * (0.75 + 0.55 * noise(w * 3.0 + 4.0)) * (1.15 - 0.55 * dot(p, p));
     float stones = noise(w * 14.0) * noise(w * 6.0 + 9.0);
     c += water * stones * 0.7;
     vec3 shine = light * caustic(w * 4.2, time * 0.45);
@@ -119,9 +132,11 @@ vec4 effect(vec2 uv) {
         float n = float(i), big = 0.094 + 0.056 * hash(vec2(n, 1.0));
         vec2 at = path(n, t), q = w - at, u = q - vec2(0.018, 0.034);
         // Most of the water is far from this one.
-        if (min(dot(q, q), dot(u, u)) > big * big * 3.2) continue;
+        bool shaded = dot(u, u) < big * big * 3.2, there = dot(q, q) < big * big * 3.2;
+        if (!shaded && !there) continue;
         vec2 dir = normalize(path(n, t + 0.12) - at + 1e-5), side = vec2(-dir.y, dir.x);
-        shadow *= 1.0 - 0.42 * fish(vec2(dot(u, dir), dot(u, side)) / big, n, t).a;
+        if (shaded) shadow *= 1.0 - 0.42 * fish(vec2(dot(u, dir), dot(u, side)) / big, n, t).a;
+        if (!there) continue;
         vec4 f = fish(vec2(dot(q, dir), dot(q, side)) / big, n, t);
         f.a *= 0.94;
         all = vec4(f.rgb * (0.85 + 0.2 * light) + shine * 0.10, 1.0) * f.a + all * (1.0 - f.a);
@@ -136,22 +151,13 @@ vec4 effect(vec2 uv) {
     c += light * ring * 0.10;
     c += vec3(0.8, 1.0, 1.0) * smoothstep(0.55, 1.0, ring) * 0.25;
 
-    float bob = 0.004 * sin(time * 0.6);
-    vec4 pads[7];
-    float x = ratio * 0.5;
-    pads[0] = pad(p, vec2(-x + 0.13, -0.36 + bob), 0.150, 0.6, 0.075);
-    pads[1] = pad(p, vec2(-x + 0.36, -0.44 - bob), 0.095, 2.6, 0.0);
-    pads[2] = pad(p, vec2(-x + 0.05, -0.13 - bob), 0.080, 4.4, 0.0);
-    pads[3] = pad(p, vec2(x - 0.16, 0.34 - bob), 0.165, 3.6, 0.085);
-    pads[4] = pad(p, vec2(x - 0.40, 0.43 + bob), 0.105, 1.2, 0.0);
-    pads[5] = pad(p, vec2(x - 0.06, 0.09 + bob), 0.090, 5.3, 0.0);
-    pads[6] = pad(p, vec2(x - 0.12, -0.45 + bob), 0.110, 2.0, 0.055);
     vec2 u = p - vec2(0.012, 0.02);
     float shade = 0.0;
     shade = max(shade, 1.0 - smoothstep(0.12, 0.16, length(u - vec2(-x + 0.13, -0.36))));
     shade = max(shade, 1.0 - smoothstep(0.13, 0.18, length(u - vec2(x - 0.16, 0.34))));
     shade = max(shade, 1.0 - smoothstep(0.08, 0.12, length(u - vec2(x - 0.12, -0.45))));
     c *= 1.0 - 0.4 * shade;
+    }
     for (int i = 0; i < 7; i++) c = mix(c, pads[i].rgb, pads[i].a);
     return vec4(c * (1.05 - 0.35 * dot(p, p)), 1.0);
 }

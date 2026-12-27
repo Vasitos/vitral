@@ -18,6 +18,10 @@ pub struct Os;
 
 impl Files for Os {
     fn home(place: Place) -> PathBuf {
+        // The portable version keeps everything in this folder, next to the program.
+        if let Some(own) = Self::bundled().map(|d| d.join("portable")).filter(|d| d.is_dir()) {
+            return own;
+        }
         let folder = match place {
             Place::Config | Place::Data => "APPDATA",
             // The part Windows does not carry to other computers.

@@ -10,7 +10,7 @@ float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32)
 float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    return mix(mix(hash(i), hash(floor(i + vec2(1.5, 0.5))), f.x), mix(hash(floor(i + vec2(0.5, 1.5))), hash(floor(i + vec2(1.5, 1.5))), f.x), f.y);
 }
 float cloud(vec2 p) {
     float v = 0.0, a = 0.5;
@@ -72,9 +72,9 @@ vec4 effect(vec2 uv) {
         c = heaven(x, y);
         float d = length(vec2(x, y - 0.075));
         c = mix(c, sun * 1.15 + 0.1, 1.0 - smoothstep(0.066, 0.069, d));
-        c += step(0.9975, hash(floor(uv * size / 3.0) * 0.731 + floor(uv.yx * size.yx / 3.0) * 1.317)) * smoothstep(0.25, 0.55, y) * (0.5 + 0.5 * sin(time * 1.5 + uv.x * 900.0)) * 0.8;
+        if (y > 0.25) c += step(0.9975, hash(floor(uv * size / 3.0) * 0.731 + floor(uv.yx * size.yx / 3.0) * 1.317)) * smoothstep(0.25, 0.55, y) * (0.5 + 0.5 * sin(time * 1.5 + uv.x * 900.0)) * 0.8;
         // Far away land.
-        float land = 0.035 * noise(vec2(x * 3.0 + 7.0, 1.0)) * smoothstep(0.35, 0.8, abs(x + 0.1)) + 0.012 * noise(vec2(x * 22.0, 4.0)) * smoothstep(0.4, 0.7, abs(x + 0.1));
+        float land = y > 0.05 ? 0.0 : 0.035 * noise(vec2(x * 3.0 + 7.0, 1.0)) * smoothstep(0.35, 0.8, abs(x + 0.1)) + 0.012 * noise(vec2(x * 22.0, 4.0)) * smoothstep(0.4, 0.7, abs(x + 0.1));
         c = mix(c, sky * 0.55 + glow * 0.16, 1.0 - smoothstep(land - 0.001, land + 0.001, y));
     } else {
         float y = uv.y - H, far = 0.16 / (y + 0.012);
@@ -91,8 +91,7 @@ vec4 effect(vec2 uv) {
         // The road of light under the sun.
         float road = exp(-pow(abs(x + slope.x * 0.30) / (0.035 + y * 0.32), 2.0));
         c += sun * road * smoothstep(0.10, 0.75, 0.5 + slope.y * 1.3 - slope.x * 0.4) * (0.75 + 0.5 * volume) * exp(-y * 1.5);
-        float foam = smoothstep(1.45, 1.95, s.z) * smoothstep(0.10, 0.4, y) * noise(p * 5.0);
-        c += foam * 0.30 * waves;
+        if (s.z > 1.45 && y > 0.10) c += smoothstep(1.45, 1.95, s.z) * smoothstep(0.10, 0.4, y) * noise(p * 5.0) * 0.30 * waves;
         c = mix(c, glow * 0.8 + sky * 0.25, exp(-y * 70.0) * 0.7);
     }
     // A small sailing boat.
@@ -134,7 +133,7 @@ vec4 effect(vec2 uv) {
         }
     }
     // Seagulls.
-    for (int i = 0; i < 4; i++) {
+    if (abs(uv.y - 0.252) < 0.085) for (int i = 0; i < 4; i++) {
         float n = float(i);
         vec2 g = vec2(x, uv.y) - vec2(mod(time * 0.013 + n * 0.09 + 0.3, 2.4) - 1.2, 0.20 + 0.035 * n + 0.012 * sin(time * 0.3 + n * 2.0));
         g /= 0.017 - 0.002 * n;

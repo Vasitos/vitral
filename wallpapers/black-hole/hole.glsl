@@ -8,13 +8,13 @@ const float TURN = 6.2831853;
 float random2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float soft(vec2 p) {
     vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(random2(i), random2(i + vec2(1, 0)), f.x), mix(random2(i + vec2(0, 1)), random2(i + 1.0), f.x), f.y);
+    return mix(mix(random2(i), random2(floor(i + vec2(1.5, 0.5))), f.x), mix(random2(floor(i + vec2(0.5, 1.5))), random2(floor(i + 1.5)), f.x), f.y);
 }
 // Noise that closes on itself: `n` cells per turn.
 float rings(float r, float a, float n) {
     vec2 p = vec2(r, a / TURN * n), i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     float b0 = mod(i.y, n), b1 = mod(i.y + 1.0, n);
-    return mix(mix(random2(vec2(i.x, b0)), random2(vec2(i.x + 1.0, b0)), f.x), mix(random2(vec2(i.x, b1)), random2(vec2(i.x + 1.0, b1)), f.x), f.y);
+    return mix(mix(random2(vec2(i.x, b0)), random2(vec2(floor(i.x + 1.5), b0)), f.x), mix(random2(vec2(i.x, b1)), random2(vec2(floor(i.x + 1.5), b1)), f.x), f.y);
 }
 // Gas of the disk: r goes from 0 (inside) to 1 (outside).
 vec3 gas(float r, float a) {

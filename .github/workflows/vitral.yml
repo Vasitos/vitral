@@ -31,6 +31,9 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --locked --workspace
+      - if: runner.os == 'Linux'
+        name: Test the page
+        run: node --test docs/web/release.test.js
 
   linux:
     # The oldest there is: what is built here works on any newer distribution.
@@ -87,7 +90,11 @@ jobs:
           mkdir Vitral
           cp target/release/vitral.exe target/release/vitral-panel.exe panel/vitral.ico Vitral/
           cp -r wallpapers pieces LICENSE Vitral/
+          # Only in the .zip: with this folder, Vitral leaves nothing in the person's own.
+          mkdir Vitral/portable
+          echo "Your settings and wallpapers are kept here. Take the whole Vitral folder with you." > Vitral/portable/README.txt
           7z a vitral-windows-x86_64.zip Vitral
+          rm -r Vitral/portable
       - name: Installers
         shell: pwsh
         run: |

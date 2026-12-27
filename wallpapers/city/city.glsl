@@ -9,32 +9,47 @@ float random(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 float random2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float soft(vec2 p) {
     vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(random2(i), random2(i + vec2(1, 0)), f.x), mix(random2(i + vec2(0, 1)), random2(i + 1.0), f.x), f.y);
+    return mix(mix(random2(i), random2(floor(i + vec2(1.5, 0.5))), f.x), mix(random2(floor(i + vec2(0.5, 1.5))), random2(floor(i + 1.5)), f.x), f.y);
 }
 vec3 signboard(float n) { return n < 0.33 ? neon : n < 0.66 ? vec3(1.0, 0.25, 0.65) : vec3(1.0, 0.70, 0.25); }
 
+// A lot of row `n`: which one it is, where `x` falls in it, its margin and its roof.
+vec4 lot(float x, float n) {
+    x = x / (0.075 + 0.045 * n) + n * 13.7;
+    float which = floor(x), f = fract(x), r2 = random(which * 1.7 + n * 31.0);
+    float tall = (0.50 - 0.115 * n) * (0.45 + 0.55 * random(which + n * 57.0));
+    // Some end in a narrower floor.
+    return vec4(which, f, 0.04 + 0.10 * r2, GROUND - tall + (abs(f - 0.5) > 0.26 ? 0.035 * step(0.45, r2) : 0.0));
+}
+
 vec3 scene(vec2 p) {
+    // The closest building here: what it hides is not worked out.
+    int first = -1;
+    if (p.y > 0.29) for (int i = 2; i >= 0 && first < 0; i--) {
+        vec4 l = lot(p.x, float(i));
+        if (l.y > l.z && l.y < 1.0 - l.z && p.y >= l.w) first = i;
+    }
     // Two flashes and no more: fast flicker can hurt someone with photosensitivity.
     float ray = 0.7 * exp(-since * 5.0) + (since > 0.45 ? exp(-(since - 0.45) * 2.6) : 0.0);
+    vec3 c = vec3(0);
+    if (first < 0) {
     float cloud = soft(vec2(p.x * 2.5 + time * 0.02, p.y * 6.0)) * 0.6 + soft(vec2(p.x * 6.0 - time * 0.03, p.y * 14.0)) * 0.4;
-    vec3 c = mix(sky, haze * 0.75, smoothstep(0.05, GROUND, p.y) * (0.75 + 0.35 * bass));
+    c = mix(sky, haze * 0.75, smoothstep(0.05, GROUND, p.y) * (0.75 + 0.35 * bass));
     c += (haze * 0.10 + ray * vec3(0.55, 0.60, 0.95)) * smoothstep(0.35, 0.9, cloud) * (1.0 - p.y);
-    for (int i = 0; i < 3; i++) {
+    }
+    // The tallest antenna and its glow end at 0.21.
+    if (p.y > 0.20) for (int i = max(first, 0); i < 3; i++) {
         float n = float(i);
         float wide = 0.075 + 0.045 * n;
-        float x = p.x / wide + n * 13.7;
-        float which = floor(x), f = fract(x);
+        vec4 l = lot(p.x, n);
+        float which = l.x, f = l.y, margin = l.z, roof = l.w;
         float r = random(which + n * 57.0), r2 = random(which * 1.7 + n * 31.0);
-        float margin = 0.04 + 0.10 * r2;
         float tall = (0.50 - 0.115 * n) * (0.45 + 0.55 * r);
-        // Some end in a narrower floor.
-        float roof = GROUND - tall + (abs(f - 0.5) > 0.26 ? 0.035 * step(0.45, r2) : 0.0);
-        bool inside = f > margin && f < 1.0 - margin;
         // Antenna with its red light.
         if (r > 0.62 && abs(f - 0.5) * wide < 0.0011 && p.y > roof - 0.05) c = sky * 0.5;
         float beacon = length(vec2((f - 0.5) * wide, p.y - roof + 0.05));
         if (r > 0.62) c += vec3(1.0, 0.12, 0.15) * (smoothstep(0.004, 0.001, beacon) + 0.10 * smoothstep(0.022, 0.0, beacon)) * step(0.5, fract(time * 0.5 + r2));
-        if (!inside || p.y < roof) continue;
+        if (i != first && (f <= margin || f >= 1.0 - margin || p.y < roof)) continue;
         float near = (n + 1.0) / 3.0;
         c = mix(mix(sky, haze, 0.42) * 0.8, sky * 0.38, near) + ray * 0.05;
         c += haze * 0.22 * smoothstep(GROUND - 0.22, GROUND, p.y) * (1.2 - near);
@@ -54,15 +69,16 @@ vec3 scene(vec2 p) {
             vec2 d = abs(s) - vec2(0.0085, 0.058);
             float edge = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
             float alive = (0.75 + 0.25 * step(0.06, fract(time * 0.21 + r) + 0.4 * step(0.5, fract(time * 11.0)))) * (0.8 + 0.5 * beat);
-            vec3 l = signboard(random(which + 5.0 + n));
-            if (edge < 0.0) c = l * 0.13;
+            vec3 tube = signboard(random(which + 5.0 + n));
+            if (edge < 0.0) c = tube * 0.13;
             float glyph = step(0.42, random2(floor(vec2(s.x * 420.0, s.y * 420.0)) + which)) * step(abs(s.x), 0.0062) * step(0.22, fract(s.y * 60.0)) * step(abs(s.y), 0.050);
-            c += l * alive * (smoothstep(0.0022, 0.0, abs(edge)) + 0.8 * glyph + 0.20 * exp(-max(edge, 0.0) * 75.0));
+            c += tube * alive * (smoothstep(0.0022, 0.0, abs(edge)) + 0.8 * glyph + 0.20 * exp(-max(edge, 0.0) * 75.0));
         }
     }
     // Cars flying between the buildings.
-    for (int i = 0; i < 6; i++) {
+    if (p.y > 0.26 && p.y < 0.67) for (int i = 0; i < 6; i++) {
         float n = float(i), way = mod(n, 2.0) * 2.0 - 1.0;
+        if (abs(p.y - 0.30 - 0.065 * n) > 0.034) continue;
         float x = fract(random(n + 3.0) + way * time * traffic * (0.018 + 0.02 * random(n))) * 2.4 - 0.3;
         vec2 d = p - vec2(x, 0.30 + 0.065 * n + 0.004 * sin(time + n * 2.0));
         float tail = smoothstep(0.075, 0.0, -d.x * way) * step(0.0, -d.x * way) * smoothstep(0.0022, 0.0, abs(d.y));

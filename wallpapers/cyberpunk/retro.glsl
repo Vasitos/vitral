@@ -5,7 +5,7 @@ uniform vec3 sky;    // color = 0.09 0.04 0.22 Sky
 uniform float speed; // 0..4 = 1 Speed
 
 float random(float n) { return fract(sin(n * 127.1) * 43758.5); }
-float ridge(float x) { float i = floor(x), f = fract(x); return mix(random(i), random(i + 1.0), f); }
+float ridge(float x) { float i = floor(x), f = fract(x); return mix(random(i), random(floor(i + 1.5)), f); }
 
 vec4 effect(vec2 uv) {
     float wide = size.x / size.y;

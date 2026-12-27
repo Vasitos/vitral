@@ -6,7 +6,7 @@ float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32)
 float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    return mix(mix(hash(i), hash(floor(i + vec2(1.5, 0.5))), f.x), mix(hash(floor(i + vec2(0.5, 1.5))), hash(floor(i + vec2(1.5, 1.5))), f.x), f.y);
 }
 float cloud(vec2 p) {
     float v = 0.0, a = 0.5;
@@ -20,7 +20,7 @@ float pines(float x, float y, float s, float tall, float n) {
     float d = 1e3;
     if (y > tall * 1.2) return d;
     for (int i = -1; i <= 1; i++) {
-        float id = floor(x * s) + float(i), h = hash(vec2(id, n));
+        float id = floor(floor(x * s) + float(i) + 0.5), h = hash(vec2(id, n));
         float at = (id + 0.5 + (h - 0.5) * 0.7) / s, height = tall * (0.55 + 0.6 * hash(vec2(id, n + 3.0)));
         float up = y / height, tier = fract(up * 5.0);
         float w = height * 0.24 * (1.05 - up) * (0.62 + 0.5 * (1.0 - tier));
@@ -51,7 +51,8 @@ vec4 effect(vec2 uv) {
         float hill = mix(0.09, -0.40, near) + (0.30 - 0.21 * near) * (noise(vec2(p.x * s * 1.6 + n * 13.7, n)) - 0.40);
         if (i < 2) hill += 0.05 * noise(vec2(p.x * 9.0 + n * 5.0, 2.0)) + 0.015 * noise(vec2(p.x * 40.0, n));
         float y = p.y - hill, d = y;
-        if (i > 1) d = min(d, pines(p.x + n * 3.0, y + 0.006, 74.0 - 11.0 * n, 0.024 + 0.021 * (n - 1.0), n));
+        // Inside the hill its trees change nothing.
+        if (i > 1 && y > -0.0008) d = min(d, pines(p.x + n * 3.0, y + 0.006, 74.0 - 11.0 * n, 0.024 + 0.021 * (n - 1.0), n));
         float a = cover(d);
         if (a <= 0.0) continue;
         vec3 tone = mix(forest * 1.25, forest * 0.32, near) * (mix(vec3(0.16, 0.20, 0.42), vec3(1.15), day) + red * dusk * 0.35);
@@ -130,6 +131,7 @@ vec4 effect(vec2 uv) {
     if (dark > 0.0 && p.y < -0.05) for (int i = 0; i < 22; i++) {
         float n = float(i), s = hash(vec2(n, 6.0));
         vec2 f = p - vec2((hash(vec2(n, 7.0)) - 0.5) * ratio + 0.05 * sin(time * 0.31 * (1.0 + s) + n), -0.33 + 0.15 * hash(vec2(n, 8.0)) + 0.04 * sin(time * 0.43 + n * 3.0));
+        if (abs(f.y) > 0.11) continue;
         float glow = max(sin(time * (0.6 + s) + n * 5.0), 0.0) + 0.6 * call + 0.6 * beat;
         c += vec3(0.80, 1.0, 0.35) * dark * glow * (0.9 * exp(-length(f) * 420.0) + 0.16 * exp(-length(f) * 70.0));
     }

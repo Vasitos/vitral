@@ -9,24 +9,24 @@ float random(float n) { return fract(sin(n * 91.17) * 43758.5453); }
 float random2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float soft(vec2 p) {
     vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(random2(i), random2(i + vec2(1, 0)), f.x), mix(random2(i + vec2(0, 1)), random2(i + 1.0), f.x), f.y);
+    return mix(mix(random2(i), random2(floor(i + vec2(1.5, 0.5))), f.x), mix(random2(floor(i + vec2(0.5, 1.5))), random2(floor(i + 1.5)), f.x), f.y);
 }
 float box(vec2 p, vec2 m) { vec2 d = abs(p) - m; return max(d.x, d.y); }
 
 vec3 scene(vec2 p) {
     vec3 c = mix(night, dusk, pow(smoothstep(0.0, WATER, p.y), 1.7));
     vec2 e = floor(p * 80.0); float s = random2(e);
-    if (s > 0.93) c += vec3(1.0, 0.95, 0.9) * smoothstep(0.02 + (s - 0.93), 0.0, length(fract(p * 80.0) - 0.5)) * smoothstep(0.42, 0.0, p.y) * (0.6 + 0.4 * sin(time * 1.3 + s * 800.0) + treble);
+    if (s > 0.93 && p.y < 0.42) c += vec3(1.0, 0.95, 0.9) * smoothstep(0.02 + (s - 0.93), 0.0, length(fract(p * 80.0) - 0.5)) * smoothstep(0.42, 0.0, p.y) * (0.6 + 0.4 * sin(time * 1.3 + s * 800.0) + treble);
     // The moon, huge, behind the torii.
     vec2 l = p - vec2(0.0, 0.375); float d = length(l), R = 0.225;
-    float spots = soft(l * 13.0 + 5.0) * 0.6 + soft(l * 27.0) * 0.4;
     c += moon * 0.34 * exp(-max(d - R, 0.0) * 6.0) * (0.75 + 0.7 * bass);
+    float spots = d < R ? soft(l * 13.0 + 5.0) * 0.6 + soft(l * 27.0) * 0.4 : 0.0;
     c = mix(c, moon * (0.86 + 0.16 * smoothstep(0.35, 0.65, spots)), smoothstep(R, R - 0.003, d));
     // Thin clouds that cross it.
-    float cloud = soft(vec2(p.x * 2.6 - time * 0.012, p.y * 22.0)) * 0.6 + soft(vec2(p.x * 6.0 - time * 0.02, p.y * 44.0)) * 0.4;
+    float cloud = p.y < 0.12 ? 0.0 : soft(vec2(p.x * 2.6 - time * 0.012, p.y * 22.0)) * 0.6 + soft(vec2(p.x * 6.0 - time * 0.02, p.y * 44.0)) * 0.4;
     c = mix(c, mix(night, dusk, 0.62) * 1.05, smoothstep(0.56, 0.86, cloud) * smoothstep(0.12, 0.36, p.y) * 0.62);
     // Hills with mist.
-    for (int i = 0; i < 3; i++) {
+    if (p.y > WATER - 0.17) for (int i = 0; i < 3; i++) {
         float n = float(i);
         float top = WATER - (0.155 - 0.045 * n) * (0.35 + 0.65 * soft(vec2(p.x * (1.7 + n) + n * 9.0 + 3.0, n))) - 0.006 * soft(vec2(p.x * 60.0, n)) * n;
         vec3 hill = mix(mix(night, dusk, 0.55), night * 0.75, (n + 1.0) / 3.0);
@@ -48,7 +48,9 @@ float torii(vec2 p) {
     return d;
 }
 vec3 withTorii(vec3 c, vec2 p) {
+    if (abs(p.x) > 0.45 || p.y < 0.17) return c;
     float d = torii(p);
+    if (d > 0.0012) return c;
     vec3 m = wood * (0.34 + 0.22 * smoothstep(0.75, 0.25, p.y)) + lantern * 0.16 * smoothstep(0.50, 0.72, p.y) * (0.7 + bass);
     m *= 0.88 + 0.16 * soft(vec2(p.x * 160.0, p.y * 14.0));
     if (p.y < 0.310 - 0.050 * pow(abs(p.x) / 0.36, 2.4)) m = night * 0.42;

@@ -123,6 +123,14 @@ impl Program {
     }
 }
 
+/// A picture off screen, to enlarge it or to put it on several monitors.
+struct Canvas {
+    frame: glow::Framebuffer,
+    image: glow::Renderbuffer,
+    /// The version of the wallpaper it has, if it will be asked for again.
+    holds: Option<u64>,
+}
+
 pub struct Gfx {
     gl: Arc<glow::Context>,
     vao: glow::VertexArray,
@@ -131,8 +139,8 @@ pub struct Gfx {
     effects: HashMap<String, Program>,
     version: &'static str,
     s3tc: bool,
-    /// Where it is drawn smaller than the screen, one per size.
-    small: HashMap<[i32; 2], (glow::Framebuffer, glow::Renderbuffer)>,
+    /// Where it is drawn before the screen, one per size.
+    canvases: HashMap<[i32; 2], Canvas>,
 }
 
 impl Gfx {
@@ -143,7 +151,7 @@ impl Gfx {
         let main = Program::new(&gl, &(head.clone() + VERT), &(head + FRAG), "")?;
         let vao = unsafe { gl.create_vertex_array()? };
         let s3tc = gl.supported_extensions().contains("GL_EXT_texture_compression_s3tc");
-        Ok(Gfx { gl, vao, main, effects: HashMap::new(), version, s3tc, small: HashMap::new() })
+        Ok(Gfx { gl, vao, main, effects: HashMap::new(), version, s3tc, canvases: HashMap::new() })
     }
 
     /// Compiles missing effects and drops unused ones. One that fails is not drawn; the others are.
@@ -289,22 +297,22 @@ impl Gfx {
     }
 
     /// Clears the screen and paints on it. With `detail` below 100 it paints fewer pixels and enlarges them: effects cost as
-    /// much as the pixels they fill.
-    pub fn frame(&mut self, [w, h]: [f32; 2], detail: u32, paint: impl FnOnce(&Self)) -> Result<(), String> {
+    /// much as the pixels they fill. With `shared`, the version of what it paints, the next monitor of this size gets a copy.
+    pub fn frame(&mut self, [w, h]: [f32; 2], detail: u32, shared: Option<u64>, paint: impl FnOnce(&Self)) -> Result<(), String> {
         let full = [w as i32, h as i32];
         let size = full.map(|v| (v * detail as i32 / 100).max(1));
-        if size == full {
+        if size == full && shared.is_none() {
             self.begin(full[0], full[1]);
             paint(self);
             return Ok(());
         }
         unsafe {
-            if !self.small.contains_key(&size) {
+            if !self.canvases.contains_key(&size) {
                 // Monitors and settings change: the sizes nobody uses are not kept forever.
-                if self.small.len() >= 4 {
-                    self.small.drain().for_each(|(_, (frame, image))| {
-                        self.gl.delete_framebuffer(frame);
-                        self.gl.delete_renderbuffer(image);
+                if self.canvases.len() >= 4 {
+                    self.canvases.drain().for_each(|(_, c)| {
+                        self.gl.delete_framebuffer(c.frame);
+                        self.gl.delete_renderbuffer(c.image);
                     });
                 }
                 let image = self.gl.create_renderbuffer()?;
@@ -313,12 +321,15 @@ impl Gfx {
                 let frame = self.gl.create_framebuffer()?;
                 self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(frame));
                 self.gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::RENDERBUFFER, Some(image));
-                self.small.insert(size, (frame, image));
+                self.canvases.insert(size, Canvas { frame, image, holds: None });
             }
-            let (frame, _) = self.small[&size];
+            let Canvas { frame, holds, .. } = self.canvases[&size];
             self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(frame));
-            self.begin(size[0], size[1]);
-            paint(self);
+            if shared.is_none() || holds != shared {
+                self.begin(size[0], size[1]);
+                paint(self);
+                self.canvases.entry(size).and_modify(|c| c.holds = shared);
+            }
             self.gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
             self.gl.blit_framebuffer(0, 0, size[0], size[1], 0, 0, full[0], full[1], glow::COLOR_BUFFER_BIT, glow::LINEAR);
             self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);

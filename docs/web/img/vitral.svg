@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A stained glass window: each pane is a bar of the music. Without clipPath: Plasma does not draw it. -->
+  <defs>
+    <linearGradient id="noche" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b1d57"/><stop offset="1" stop-color="#120c29"/></linearGradient>
+    <linearGradient id="cristal" gradientUnits="userSpaceOnUse" x1="32" y1="8" x2="39.49" y2="54.8"><stop offset="0.000" stop-color="#ffd166"/><stop offset="0.390" stop-color="#ffd166"/><stop offset="0.391" stop-color="#1a1238"/><stop offset="0.423" stop-color="#1a1238"/><stop offset="0.424" stop-color="#ff8a5c"/><stop offset="0.546" stop-color="#ff8a5c"/><stop offset="0.547" stop-color="#1a1238"/><stop offset="0.579" stop-color="#1a1238"/><stop offset="0.580" stop-color="#ff5c9a"/><stop offset="0.692" stop-color="#ff5c9a"/><stop offset="0.693" stop-color="#1a1238"/><stop offset="0.725" stop-color="#1a1238"/><stop offset="0.726" stop-color="#a06bff"/><stop offset="0.821" stop-color="#a06bff"/><stop offset="0.822" stop-color="#1a1238"/><stop offset="0.854" stop-color="#1a1238"/><stop offset="0.855" stop-color="#4cc9f0"/><stop offset="1.000" stop-color="#4cc9f0"/></linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#noche)"/>
+  <g fill="url(#cristal)">
+    <rect x="9.5" y="27" width="7.4" height="28" rx="3.7"/>
+    <rect x="18.9" y="17" width="7.4" height="38" rx="3.7"/>
+    <rect x="28.3" y="9.5" width="7.4" height="45.5" rx="3.7"/>
+    <rect x="37.7" y="20" width="7.4" height="35" rx="3.7"/>
+    <rect x="47.1" y="30" width="7.4" height="25" rx="3.7"/>
+  </g>
+</svg>

@@ -151,6 +151,24 @@ mod tests {
         assert!(shader(TEMPLATE, "300 es").contains("float time;"));
     }
 
+    /// Two neighbor cells must get the same number for the corner they share. The `floor` stops the graphics card from
+    /// folding `i + 1` into the sum inside the noise: some round it another way, and mountains came out cut.
+    #[test]
+    fn noise_has_no_seams() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut seen = 0;
+        for folder in ["wallpapers", "gallery", "pieces"].iter().flat_map(|d| std::fs::read_dir(root.join(d)).unwrap().flatten()) {
+            for file in std::fs::read_dir(folder.path()).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "glsl")) {
+                let code = std::fs::read_to_string(file.path()).unwrap().replace(' ', "");
+                for wrong in ["(i+1.0)", "(k+1.0)", "(i+vec2(", "vec2(i.x+1.0"] {
+                    assert!(!["hash", "random", "random2"].iter().any(|f| code.contains(&format!("{f}{wrong}")) || code.contains(&format!("{f}({wrong}"))), "{}: {wrong}", file.path().display());
+                }
+                seen += 1;
+            }
+        }
+        assert!(seen > 20, "{seen}");
+    }
+
     #[test]
     fn own_controls_win_over_newer_names() {
         let code = shader("uniform float hour; // 0..24 = 9 Hour\nvec4 effect(vec2 uv) { return vec4(hour); }", "300 es");

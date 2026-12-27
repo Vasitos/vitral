@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vitral: live wallpapers for Windows and Linux</title>
+<meta name="description" content="Free, open source animated wallpapers for Windows 10, 11 and Linux on Wayland. They follow your music, answer your clicks and pause while you play.">
+<meta name="theme-color" content="#071a26">
+<link rel="canonical" href="https://vasitos.github.io/vitral/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Vitral: live wallpapers for Windows and Linux">
+<meta property="og:description" content="They follow your music, answer your clicks and pause while you play. Free and open source.">
+<meta property="og:url" content="https://vasitos.github.io/vitral/">
+<meta property="og:image" content="https://vasitos.github.io/vitral/img/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="An aurora over a lake, with the words: Live wallpapers for Windows and Linux">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/vitral.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/onest.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add('js')</script>
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<a class="skip" href="#download">Skip to the downloads</a>
+
+<!-- The wallpaper of this page: the same code that Vitral draws on the desktop. -->
+<div class="backdrop" aria-hidden="true"><canvas id="live"></canvas></div>
+
+<header class="bar">
+  <a class="brand" href="#top"><img src="img/vitral.svg" alt="" width="32" height="32">Vitral</a>
+  <nav aria-label="Main">
+    <a href="#wallpapers">Wallpapers</a>
+    <a href="#create">Create</a>
+    <a href="https://github.com/Vasitos/vitral">GitHub</a>
+  </nav>
+  <button class="sound" type="button" aria-pressed="false" data-sound>
+    <span class="panes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span data-sound-label>Play music</span>
+  </button>
+  <a class="get" href="#download">Download</a>
+</header>
+
+<main>
+  <section class="hero open" id="top" data-scene="lake">
+    <div class="wrap">
+      <h1 data-split>Live wallpapers for Windows and Linux</h1>
+      <p class="lead">They move with your music, answer your clicks and stop while you play. Free, open source, and running behind this page right now.</p>
+
+      <div class="actions" data-actions>
+        <a class="button" href="https://github.com/Vasitos/vitral/releases/latest/download/vitral-windows-x86_64.exe" data-file="exe">Download for Windows</a>
+        <a class="button quiet" href="#linux">Download for Linux</a>
+      </div>
+      <p class="fine" data-fine role="status">Windows 10 and 11, or Linux on Wayland.</p>
+    </div>
+
+    <div class="dock" role="group" aria-label="Change the wallpaper behind the page" data-dock hidden></div>
+    <p class="hint" data-hint aria-hidden="true"></p>
+  </section>
+
+  <section class="chapter open" data-scene="night-drive">
+    <div class="wrap">
+      <h2>Click it, and it reacts</h2>
+      <p>The car speeds up. The cat wakes up. The koi swim over to eat. Almost every wallpaper has something to touch, and your desktop icons stay on top.</p>
+      <button class="button" type="button" data-poke>Speed up the car</button>
+    </div>
+  </section>
+
+  <section class="chapter right open" data-scene="city">
+    <div class="wrap">
+      <h2>It follows whatever you listen to</h2>
+      <p>Vitral hears what your computer plays, from any program. Here the lit windows of each building are one band of the sound.</p>
+      <button class="button" type="button" data-sound><span data-sound-label>Play music</span></button>
+    </div>
+  </section>
+
+  <section class="day open" data-scene="valley" data-day>
+    <div class="pin">
+      <div class="wrap">
+        <p class="clock" aria-hidden="true" data-clock>06:00</p>
+        <h2>The valley keeps your time of day</h2>
+        <p>Dawn, noon, sunset and stars, at the hour of your own clock. Keep scrolling and the day goes by.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sheet" id="light">
+    <div class="wrap split">
+      <div>
+        <h2>It draws nothing you cannot see</h2>
+        <p>Cover the desktop with a window and that monitor stops drawing. Start a full-screen game, or let the processor or the graphics card get busy, and everything stops.</p>
+        <button class="button" type="button" data-cover aria-pressed="false">Maximize the window</button>
+        <dl class="facts">
+          <div><dt>Processor</dt><dd>Under 1% of one core</dd></div>
+          <div><dt>Graphics card</dt><dd>About 1% of its time</dd></div>
+          <div><dt>Memory</dt><dd>50 to 130 MB</dd></div>
+        </dl>
+        <p class="fine">Measured with 0.5.0 on Linux at 1080p and 30 frames per second, with a GeForce RTX 5060 Ti. The system also caps the wallpaper at half a core.</p>
+      </div>
+      <div class="desk" data-desk>
+        <img src="img/koi.webp" alt="" width="640" height="360" loading="lazy">
+        <canvas aria-hidden="true"></canvas>
+        <div class="pretend" aria-hidden="true"><b><i></i><i></i><i></i></b><span></span><span></span><span></span><span></span></div>
+        <p class="meter" role="status" data-meter>Drawing</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sheet gallery" id="wallpapers">
+    <div class="wrap">
+      <h2>Eleven wallpapers come with it</h2>
+      <p>Four more are one click away in the gallery of the panel, next to the ones other people share.</p>
+      <ul class="wall">
+        <li class="lake"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/lake.webp"><img src="gif/lake.gif" alt="An aurora over a mountain lake at night" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Aurora lake</h3><p>The aurora grows with the music.</p><button type="button" data-try="lake">Try it<span class="visually-hidden"> behind this page: Aurora lake</span></button></div></li>
+        <li class="comet"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/comet.webp"><img src="gif/comet.gif" alt="A cartoon horse runs in a night stadium" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Comet, night race</h3><p>The pace of the song sets the gait.</p></div></li>
+        <li class="cyberpunk"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/cyberpunk.webp"><img src="gif/cyberpunk.gif" alt="A synthwave sun with a clock" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Cyberpunk night</h3><p>The clock, and bars that follow the music.</p></div></li>
+        <li class="city"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/city.webp"><img src="gif/city.gif" alt="A neon city reflected on a wet street" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>City in the rain</h3><p>Click the sky for lightning.</p><button type="button" data-try="city">Try it<span class="visually-hidden"> behind this page: City in the rain</span></button></div></li>
+        <li class="shrine"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/shrine.webp"><img src="gif/shrine.gif" alt="A torii in front of a full moon" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Shrine of petals</h3><p>Petals fall to the beat.</p><button type="button" data-try="shrine">Try it<span class="visually-hidden"> behind this page: Shrine of petals</span></button></div></li>
+        <li class="jellyfish"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/jellyfish.webp"><img src="gif/jellyfish.gif" alt="Glowing jellyfish in deep water" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Jellyfish</h3><p>Each one glows with its own notes.</p><button type="button" data-try="jellyfish">Try it<span class="visually-hidden"> behind this page: Jellyfish</span></button></div></li>
+        <li class="black-hole"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/black-hole.webp"><img src="gif/black-hole.gif" alt="A black hole with a glowing disk" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Black hole</h3><p>Every ring is a band of the sound.</p><button type="button" data-try="black-hole">Try it<span class="visually-hidden"> behind this page: Black hole</span></button></div></li>
+        <li class="koi"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/koi.webp"><img src="gif/koi.gif" alt="Koi swim between lily pads" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Koi pond</h3><p>Click the water to feed them.</p><button type="button" data-try="koi">Try it<span class="visually-hidden"> behind this page: Koi pond</span></button></div></li>
+        <li class="valley"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/valley.webp"><img src="gif/valley.gif" alt="A valley from dawn to night" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Valley of the hours</h3><p>Its light follows your clock.</p><button type="button" data-try="valley">Try it<span class="visually-hidden"> behind this page: Valley of the hours</span></button></div></li>
+        <li class="window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/window.webp"><img src="gif/window.gif" alt="A cat sleeps by a window on a rainy night" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Rainy window</h3><p>Click the cat and it wakes up.</p><button type="button" data-try="window">Try it<span class="visually-hidden"> behind this page: Rainy window</span></button></div></li>
+        <li class="tide"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/tide.webp"><img src="gif/tide.gif" alt="The sun sets over the sea" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Evening tide</h3><p>Click the sea and a dolphin jumps.</p><button type="button" data-try="tide">Try it<span class="visually-hidden"> behind this page: Evening tide</span></button></div></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sheet create" id="create">
+    <div class="wrap">
+      <h2>Make your own in the editor</h2>
+      <p>Drop in images, GIF or video. Add rain, a clock, music bars or things to click. Then share it as one file.</p>
+      <img class="shot" src="img/editor.webp" alt="The Vitral editor: layers on the left, a synthwave sunset with a clock in the middle, and settings on the right" width="1242" height="791" loading="lazy">
+    </div>
+  </section>
+
+  <section class="sheet code" aria-labelledby="code-title">
+    <div class="wrap split">
+      <div>
+        <h2 id="code-title">Or write it: this one is live</h2>
+        <p>An effect is a few lines of GLSL. Change a number here and look at the picture. The same code works in the editor of Vitral.</p>
+        <label class="visually-hidden" for="source">Code of the effect</label>
+        <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-describedby="compiler">uniform float waves; // 1..20 = 7 Waves
+uniform vec3 tint;   // color = 1.0 0.45 0.62 Color
+
+vec4 effect(vec2 uv) {
+    vec3 c = vec3(0.05, 0.03, 0.12);
+    for (int i = 0; i &lt; 6; i++) {
+        float n = float(i);
+        float wave = sin(uv.x * waves + time + n * 0.5);
+        wave *= cos(uv.x * 2.0 - time * 0.4 + n);
+        float y = 0.5 + 0.16 * wave;
+        float glow = 0.006 / (abs(uv.y - y) + 0.004);
+        c += mix(tint, tint.zxy, n / 5.0) * glow;
+    }
+    return vec4(c * (0.6 + bass), 1.0);
+}</textarea>
+        <p class="fine" id="compiler" role="status" data-compiler>Ready</p>
+      </div>
+      <canvas class="result" data-result aria-label="What the code draws" role="img"></canvas>
+    </div>
+  </section>
+
+  <section class="sheet downloads" id="download">
+    <div class="wrap">
+      <h2>Download Vitral <span data-version></span></h2>
+      <p data-yours>Pick your system. It is free, and there is no account to create.</p>
+
+      <div class="systems">
+        <article id="windows" data-system="windows">
+          <h3>Windows 10 and 11</h3>
+          <a class="file main" data-file="exe" href="https://github.com/Vasitos/vitral/releases/latest/download/vitral-windows-x86_64.exe"><b>Installer</b><span>Installs it for you, without an administrator</span><small>.exe <em data-size="exe"></em></small></a>
+          <a class="file" data-file="zip" href="https://github.com/Vasitos/vitral/releases/latest/download/vitral-windows-x86_64.zip"><b>Portable</b><span>Unzip it anywhere, even on a USB stick, and open <code>vitral-panel.exe</code></span><small>.zip <em data-size="zip"></em></small></a>
+          <a class="file" data-file="msi" href="https://github.com/Vasitos/vitral/releases/latest/download/vitral-windows-x86_64.msi"><b>For every user</b><span>The package for administrators</span><small>.msi <em data-size="msi"></em></small></a>
+          <p class="fine">The programs are not signed yet, so Windows may ask first: choose “More info” and then “Run anyway”.</p>
+        </article>
+
+        <article id="linux" data-system="linux">
+          <h3>Linux on Wayland</h3>
+          <a class="file main" data-file="arch" href="https://github.com/Vasitos/vitral/releases/latest/download/vitral-linux-x86_64.pkg.tar.zst"><b>Arch</b><span>Also CachyOS, Manjaro and EndeavourOS</span><small>.pkg.tar.zst <em data-size="arch"></em></small></a>
+          <a class="file" data-file="deb" href="https://github.com/Vasitos/vitral/releases/latest/download/vitral-linux-x86_64.deb"><b>Debian and Ubuntu</b><span>Debian 12, Ubuntu 22.04, Mint, or newer</span><small>.deb <em data-size="deb"></em></small></a>
+          <a class="file" data-file="rpm" href="https://github.com/Vasitos/vitral/releases/latest/download/vitral-linux-x86_64.rpm"><b>Fedora</b><span>And others that use RPM</span><small>.rpm <em data-size="rpm"></em></small></a>
+          <a class="file" data-file="tar" href="https://github.com/Vasitos/vitral/releases/latest/download/vitral-linux-x86_64.tar.gz"><b>Any other</b><span>With an <code>install.sh</code> for your user only</span><small>.tar.gz <em data-size="tar"></em></small></a>
+          <p class="fine">Works with KDE Plasma, Hyprland, Sway and other desktops with layer shell, and with GNOME 49 or newer.</p>
+        </article>
+      </div>
+
+      <div class="terminal">
+        <h3 id="terminal-title">Install it from the terminal</h3>
+        <div class="tabs" role="tablist" aria-labelledby="terminal-title">
+          <button role="tab" type="button" id="tab-arch" aria-controls="command" aria-selected="true" data-command="arch">Arch</button>
+          <button role="tab" type="button" id="tab-deb" aria-controls="command" aria-selected="false" tabindex="-1" data-command="deb">Debian and Ubuntu</button>
+          <button role="tab" type="button" id="tab-rpm" aria-controls="command" aria-selected="false" tabindex="-1" data-command="rpm">Fedora</button>
+        </div>
+        <div class="command" id="command" role="tabpanel" aria-labelledby="tab-arch"><pre tabindex="0"><code data-line>curl -LO https://github.com/Vasitos/vitral/releases/latest/download/vitral-linux-x86_64.pkg.tar.zst
+sudo pacman -U vitral-linux-x86_64.pkg.tar.zst</code></pre><button type="button" class="copy" data-copy>Copy</button></div>
+      </div>
+      <p class="fine"><a href="https://github.com/Vasitos/vitral/releases/latest/download/SHA256SUMS">SHA-256 sums</a> to check the files, and <a href="https://github.com/Vasitos/vitral/releases">every version</a> with its changes.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="img/vitral.svg" alt="" width="32" height="32" loading="lazy">Vitral</a>
+    <p>Written in Rust. Free software under the GPL 3.0 license. The panel speaks English, Spanish, Portuguese, French and German.</p>
+    <ul>
+      <li><a href="https://github.com/Vasitos/vitral">Source code</a></li>
+      <li><a href="https://github.com/Vasitos/vitral/issues">Report a problem</a></li>
+      <li><a href="https://github.com/Vasitos/vitral/blob/main/gallery/README.md">Send a wallpaper</a></li>
+      <li><a href="https://github.com/Vasitos/vitral#readme">Guide</a></li>
+    </ul>
+    <p class="made">Made with <svg viewBox="0 0 24 24" width="16" height="16" role="img" aria-label="love"><path fill="currentColor" d="M12 21 3.3 12.4a5.6 5.6 0 0 1 0-8 5.8 5.8 0 0 1 8.2 0l.5.6.5-.6a5.8 5.8 0 0 1 8.2 0 5.6 5.6 0 0 1 0 8z"/></svg> by <a href="https://vasitos.dev/">Vasitos</a></p>
+  </div>
+</footer>
+</body>
+</html>

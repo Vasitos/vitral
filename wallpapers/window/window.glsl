@@ -8,7 +8,7 @@ float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32)
 float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    return mix(mix(hash(i), hash(floor(i + vec2(1.5, 0.5))), f.x), mix(hash(floor(i + vec2(0.5, 1.5))), hash(floor(i + vec2(1.5, 1.5))), f.x), f.y);
 }
 float cover(float d) { return 1.0 - smoothstep(-0.0008, 0.0012, d); }
 float box(vec2 p, vec2 side, float r) { vec2 d = abs(p) - side + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
@@ -27,7 +27,10 @@ vec3 street(vec2 p) {
         float n = float(k), cell = 0.105 + 0.07 * n;
         vec2 g = p / cell + n * 7.3, id = floor(g);
         for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-            vec2 at = id + vec2(float(i), float(j));
+            // The biggest disc does not get here from there.
+            vec2 apart = abs(vec2(float(i), float(j)) + 0.5 - fract(g));
+            if (max(apart.x, apart.y) > 0.825) continue;
+            vec2 at = floor(id + vec2(float(i), float(j)) + 0.5);
             float h = hash(at + n * 31.0);
             if (h < 0.45 + 0.2 * n) continue;
             vec2 q = (at - n * 7.3 + 0.5 + 0.6 * (vec2(hash(at + 3.1), hash(at + 7.7)) - 0.5)) * cell;
@@ -103,7 +106,7 @@ vec4 effect(vec2 uv) {
     c = mix(c * (1.0 - 0.45 * smoothstep(-0.05, 0.0, hole)), frame * (0.85 + 0.6 * smoothstep(0.012, 0.0, abs(hole - 0.006))), solid);
     vec3 wall = (vec3(0.30, 0.22, 0.30) + 0.02 * noise(p * 90.0)) * (warm * 2.3 + night * 0.34);
     c = mix(c, wall, cover(-box(w, vec2(0.745, 0.43), 0.015)));
-    for (int i = 0; i < 2; i++) {
+    if (abs(p.x) > 0.56) for (int i = 0; i < 2; i++) {
         float side = float(i) * 2.0 - 1.0, x = p.x * side;
         float edge = 0.655 + 0.035 * sin(p.y * 3.0 + 0.4 + 0.12 * sin(time * 0.35 + float(i))) - 0.05 * smoothstep(-0.1, 0.4, p.y);
         float fold = 0.5 + 0.5 * sin(x * 95.0 + sin(p.y * 4.0) * 1.2);

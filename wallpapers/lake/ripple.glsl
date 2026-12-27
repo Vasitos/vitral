@@ -2,6 +2,8 @@
 uniform vec3 color; // color = 0.55 1.00 0.85 Color
 
 vec4 effect(vec2 uv) {
+    // By then the last ring is out of its area.
+    if (since > 3.8) return vec4(0);
     vec2 p = (uv - 0.5) * 2.0;
     float d = length(p), light = 0.0;
     for (int i = 0; i < 4; i++) {

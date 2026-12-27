@@ -1,0 +1,50 @@
+# Publishes the page (docs/web) after every change on main that passed its tests, and so after every release.
+name: Page
+
+on:
+  workflow_run:
+    workflows: [Vitral]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # A branch of a fork can also be called main.
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - run: docs/web/build.sh site
+      - name: Write down the latest version and its sizes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # If this fails, the page asks GitHub.
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest.json" && node --input-type=module -e "
+            import { readFileSync, writeFileSync } from 'node:fs';
+            import { read } from './docs/web/release.js';
+            writeFileSync('site/release.json', JSON.stringify(read(JSON.parse(readFileSync(process.argv[1], 'utf8')))));
+          " "$RUNNER_TEMP/latest.json" || echo "::warning::release.json is missing"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

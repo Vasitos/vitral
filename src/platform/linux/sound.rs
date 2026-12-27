@@ -9,9 +9,11 @@ use std::{
 pub fn capture(ear: &Ear) -> Result<(), String> {
     // node.passive lets the sound card sleep when nobody else is using it.
     let props = "{ stream.capture.sink=true node.passive=true node.name=vitral media.name=vitral }";
+    // PipeWire rounds down to a power of two, for every program at once: with 20 ms the whole system would work in blocks of
+    // 512 samples, and with 22 in blocks of 1024.
     // If vitral dies suddenly, it ends by itself on finding nobody to write to.
     let mut child = Command::new("pw-record")
-        .args(["-P", props, "--raw", "--format=f32", &format!("--rate={RATE}"), "--channels=1", "--latency=20ms", "-"])
+        .args(["-P", props, "--raw", "--format=f32", &format!("--rate={RATE}"), "--channels=1", "--latency=22ms", "-"])
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| format!("pw-record: {e}"))?;

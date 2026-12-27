@@ -6,7 +6,7 @@ uniform float speed;   // 0..3 = 1 Speed
 uniform float height;  // 0.1..0.9 = 0.55 Height
 
 float random(float n) { return fract(sin(n * 91.17) * 43758.5); }
-float soft(float x) { float i = floor(x), f = fract(x); return mix(random(i), random(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+float soft(float x) { float i = floor(x), f = fract(x); return mix(random(i), random(floor(i + 1.5)), f * f * (3.0 - 2.0 * f)); }
 
 vec4 effect(vec2 uv) {
     float t = time * speed * 0.12;

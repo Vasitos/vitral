@@ -10,7 +10,7 @@ float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32)
 float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    return mix(mix(hash(i), hash(floor(i + vec2(1.5, 0.5))), f.x), mix(hash(floor(i + vec2(0.5, 1.5))), hash(floor(i + vec2(1.5, 1.5))), f.x), f.y);
 }
 float cover(float d) { return 1.0 - smoothstep(-0.0008, 0.0012, d); }
 float box(vec2 p, vec2 h, float r) { vec2 d = abs(p) - h + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
@@ -19,11 +19,12 @@ float rush() { return since < 5.0 ? 0.5 - 0.5 * cos(since * 6.28318 / 5.0) : 0.0
 // How far the car has gone: what a click adds is given back little by little, so nothing jumps.
 float gone() { return time * 0.42 + 0.6 * rush(); }
 
-vec3 buildings(vec2 p, vec3 c, float far, float go) {
+// Its color, and whether there is one here.
+vec4 buildings(vec2 p, float far, float go) {
     float x = p.x + go * (0.06 + 0.16 * far), w = 0.13 + 0.08 * far, id = floor(x / w), h = hash(vec2(id, far * 9.0));
     float f = fract(x / w), top = 0.50 - far * 0.02 - (0.10 + 0.30 * h) * (0.75 + 0.35 * far);
     float gap = 0.03 + 0.10 * hash(vec2(id, 3.0));
-    if (p.y < top || f < gap * 0.4 || f > 1.0 - gap * 0.4) return c;
+    if (p.y < top || f < gap * 0.4 || f > 1.0 - gap * 0.4) return vec4(0);
     vec3 wall = mix(sky * 1.9 + neon * 0.10, sky * 0.55, far);
     vec2 g = vec2(f * (6.0 + floor(h * 4.0)), (p.y - top) / (0.022 + 0.006 * far)), k = floor(g), q = fract(g);
     float on = step(0.62, hash(k + id * 7.0 + far)) * step(0.2, q.x) * step(q.x, 0.8) * step(0.25, q.y) * step(q.y, 0.8) * step(1.0, k.y);
@@ -38,13 +39,18 @@ vec3 buildings(vec2 p, vec3 c, float far, float go) {
         wall += color * (cover(d) * 1.2 + 0.35 * exp(-max(d, 0.0) * 60.0)) * glow * (0.5 + 0.5 * far);
         wall += color * step(0.4, hash(floor(s * 160.0) + id)) * cover(box(s, vec2(0.010 + 0.012 * far, 0.036), 0.0)) * 0.6 * glow;
     }
-    return wall;
+    return vec4(wall, 1.0);
 }
 
 vec3 town(vec2 p, float go) {
-    vec3 c = mix(sky * 0.5, sky * 1.5 + neon * 0.42, smoothstep(0.0, 0.62, p.y));
-    c = mix(c, c * 1.5 + 0.02, 0.5 * noise(p * vec2(3.0, 7.0) + vec2(go * 0.03, 0.0)));
-    for (int i = 0; i < 3; i++) c = buildings(p, c, float(i) * 0.5, go);
+    // From the closest: what it hides is not worked out.
+    vec4 front = vec4(0);
+    if (p.y > 0.05) for (int i = 2; i >= 0 && front.a == 0.0; i--) front = buildings(p, float(i) * 0.5, go);
+    vec3 c = front.rgb;
+    if (front.a == 0.0) {
+        c = mix(sky * 0.5, sky * 1.5 + neon * 0.42, smoothstep(0.0, 0.62, p.y));
+        c = mix(c, c * 1.5 + 0.02, 0.5 * noise(p * vec2(3.0, 7.0) + vec2(go * 0.03, 0.0)));
+    }
     // Lamp posts, close.
     float x = p.x + go * 0.62, n = floor(x / 0.85), f = (fract(x / 0.85) - 0.5) * 0.85;
     float post = min(box(vec2(f, p.y - 0.50), vec2(0.0035, 0.24), 0.0), box(vec2(f - 0.045, p.y - 0.262), vec2(0.048, 0.0035), 0.0));
@@ -57,6 +63,7 @@ vec3 town(vec2 p, float go) {
 
 // The car, seen from the side, going right. Returns color and opacity; `q` in car lengths.
 vec4 car(vec2 q, float go) {
+    if (abs(q.x) > 0.56 || abs(q.y + 0.12) > 0.17) return vec4(0);
     q.y -= 0.0022 * sin(time * 9.0) * (1.0 + rush()) - 0.006 * rush() * q.x;
     float x = q.x;
     // The line of the roof, from the back to the front.

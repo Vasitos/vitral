@@ -1,6 +1,6 @@
 | System | Download |
 |---|---|
-| **Windows 10 and 11** | `vitral-windows-x86_64.exe`, for you, without an administrator<br>`vitral-windows-x86_64.msi`, for every user of the computer<br>`vitral-windows-x86_64.zip`, without installing |
+| **Windows 10 and 11** | `vitral-windows-x86_64.exe`, for you, without an administrator<br>`vitral-windows-x86_64.msi`, for every user of the computer<br>`vitral-windows-x86_64.zip`, portable |
 | **Debian 12+, Ubuntu 22.04+, Mint** | `sudo apt install ./vitral-linux-x86_64.deb` |
 | **Fedora** | `sudo dnf install ./vitral-linux-x86_64.rpm` |
 | **Arch, Manjaro, CachyOS** | `sudo pacman -U vitral-linux-x86_64.pkg.tar.zst` |

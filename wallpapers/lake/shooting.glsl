@@ -12,6 +12,7 @@ float streak(vec2 p, float t, float n) {
     return (tail + 0.0000135 / (dot(d, d) + 0.000012)) * smoothstep(1.4, 0.7, t);
 }
 vec4 effect(vec2 uv) {
+    if (uv.y > 0.6 || (since > 3.0 && abs(mod(time, 17.0) - 3.7) > 0.71)) return vec4(0);
     vec2 p = vec2(uv.x * size.x / size.y, uv.y);
     float every = 17.0, n = floor(time / every);
     float click = floor(time - since + 0.5);

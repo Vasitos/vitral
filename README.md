@@ -7,6 +7,8 @@
 **Animated wallpapers that follow the music and respond to the mouse.**<br>
 For Linux with Wayland and for Windows. Written in Rust to use very little.
 
+### [See it live and download it](https://vasitos.github.io/vitral/)
+
 [![Download](https://img.shields.io/github/v/release/Vasitos/vitral?label=download&color=6c63ff)](https://github.com/Vasitos/vitral/releases/latest)
 [![Tests](https://github.com/Vasitos/vitral/actions/workflows/vitral.yml/badge.svg)](https://github.com/Vasitos/vitral/actions/workflows/vitral.yml)
 
@@ -28,7 +30,7 @@ And at the top, **Aurora lake**: the aurora grows with the music. Click the sky 
 
 ## Install
 
-Everything is in the [latest release](https://github.com/Vasitos/vitral/releases/latest).
+The [page](https://vasitos.github.io/vitral/) knows your system and gives you the right file. Everything is also in the [latest release](https://github.com/Vasitos/vitral/releases/latest).
 
 ### Windows 10 and 11
 
@@ -36,7 +38,7 @@ Everything is in the [latest release](https://github.com/Vasitos/vitral/releases
 |---|---|
 | `vitral-windows-x86_64.exe` | The usual one: installs it for you, without an administrator |
 | `vitral-windows-x86_64.msi` | Installs it for every user of the computer |
-| `vitral-windows-x86_64.zip` | Without installing: unzip it and open `vitral-panel.exe` |
+| `vitral-windows-x86_64.zip` | Portable: unzip it anywhere and open `vitral-panel.exe`. Settings and wallpapers stay in its `portable` folder |
 
 The programs are not signed, so Windows may ask before opening them: “More info” and then “Run anyway”. To start it with
 the computer, turn that on in **Settings**. It is removed like any other program; your wallpapers stay in `%APPDATA%\vitral`.
