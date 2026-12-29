@@ -155,7 +155,7 @@ if (Test-Path "$app/vitral.exe") { throw 'The .exe left the program behind' }
 $msi = (Resolve-Path vitral-windows-x86_64.msi).Path
 Run msiexec "/i `"$msi`" /qn /l*v msi.log"
 $app = "$env:ProgramFiles/Vitral"
-if ((& $app/vitral.exe list).Count -ne 12) { throw 'The .msi did not bring the wallpapers' }
+if ((& $app/vitral.exe list).Count -ne 7) { throw 'The .msi did not bring the wallpapers' }
 if (-not (Test-Path "$env:ProgramData/Microsoft/Windows/Start Menu/Programs/Vitral.lnk")) { throw 'The .msi is not in the Start menu' }
 Copy-Item mesa/x64/opengl32.dll, mesa/x64/libgallium_wgl.dll $app
 Run "$app/vitral-panel.exe" '--background'
