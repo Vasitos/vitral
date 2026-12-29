@@ -53,7 +53,7 @@ impl Asset {
         }
         let bytes = fs::read(path).map_err(err)?;
         match path.extension().and_then(|e| e.to_str()) {
-            Some("tpz") => Self::decode(&bytes),
+            Some("tpz") => Self::decode(bytes),
             Some("png") => png(&bytes).map(|p| Self::rgba(p.width(), p.height(), p.take())),
             Some("strip" | "tira") => Self::strip(&bytes),
             Some("svg") => {
@@ -80,6 +80,16 @@ impl Asset {
             self.data = new;
         }
         is_new
+    }
+
+    /// What it takes, even if `data` is no longer here.
+    pub fn bytes(&self) -> usize {
+        let pixels = self.crop[2] as usize * self.crop[3] as usize;
+        match self.pixels {
+            Pixels::Rgba => pixels * 4 * self.layers as usize,
+            Pixels::Bc3 => pixels * self.layers as usize,
+            Pixels::Yuv { .. } => pixels * 3 / 2,
+        }
     }
 
     /// It is already on the graphics card.
@@ -135,7 +145,7 @@ impl Asset {
         out
     }
 
-    fn decode(b: &[u8]) -> Result<Self, String> {
+    fn decode(mut b: Vec<u8>) -> Result<Self, String> {
         let bad = || tr!("damaged .tpz file").to_string();
         if b.get(..4) != Some(MAGIC) {
             return Err(bad());
@@ -149,12 +159,15 @@ impl Asset {
         let table = b.get(36..36 + n * 4).ok_or_else(bad)?;
         let u16le = |s: &[u8]| u16::from_le_bytes([s[0], s[1]]);
         let frames: Vec<_> = table.chunks(4).map(|c| Frame { tex: u16le(c), ms: u16le(&c[2..]).max(1) }).collect();
-        let data = b[36 + n * 4..].to_vec();
+        let canvas = [u(0)?, u(1)?];
+        // The same memory, without the header: some measure 20 MB.
+        b.drain(..36 + n * 4);
+        let data = b;
         let expected = crop[2] as usize * crop[3] as usize * layers as usize;
         if data.len() != expected || frames.iter().any(|f| f.tex as u32 >= layers) {
             return Err(bad());
         }
-        Ok(Asset { canvas: [u(0)?, u(1)?], crop, frames, layers, pixels: Pixels::Bc3, data, video: None })
+        Ok(Asset { canvas, crop, frames, layers, pixels: Pixels::Bc3, data, video: None })
     }
 }
 
@@ -259,13 +272,13 @@ mod tests {
             video: None,
         };
         let bytes = a.encode();
-        let b = Asset::decode(&bytes).unwrap();
-        assert_eq!((b.crop, &b.frames, &b.data), (a.crop, &a.frames, &a.data));
+        let b = Asset::decode(bytes.clone()).unwrap();
+        assert_eq!((b.crop, &b.frames, &b.data, b.bytes()), (a.crop, &a.frames, &a.data, a.data.len()));
         for cut in [0, 3, 20, 40, bytes.len() - 1] {
-            assert!(Asset::decode(&bytes[..cut]).is_err());
+            assert!(Asset::decode(bytes[..cut].to_vec()).is_err());
         }
         let mut wrong = bytes.clone();
         wrong[36] = 9; // a frame pointing to a texture that does not exist
-        assert!(Asset::decode(&wrong).is_err());
+        assert!(Asset::decode(wrong).is_err());
     }
 }

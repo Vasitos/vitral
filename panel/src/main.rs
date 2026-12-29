@@ -10,6 +10,7 @@ mod editor;
 mod system;
 mod theme;
 mod preview;
+mod rename;
 
 use eframe::egui::{self, Align, CornerRadius, Layout, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, Ui, WidgetInfo, Role, pos2, vec2};
 use egui_phosphor::regular as glyph;
@@ -351,7 +352,7 @@ impl Panel {
                 _ if on && self.notice.pause.is_some() => match self.notice.pause.as_deref() {
                     Some("cpu") => busy(tr!("processor"), self.notice.cpu),
                     Some("gpu") => busy(tr!("graphics"), self.notice.gpu),
-                    _ => tr!("Paused: something is fullscreen").into(),
+                    _ => tr!("Paused: a game is fullscreen").into(),
                 },
                 Some(cpu) if on => tr!("{0} CPU", format!("{cpu:.1}\u{a0}%")),
                 _ if on => tr!("Running").into(),
@@ -628,7 +629,7 @@ impl Panel {
         }
 
         t.card(ui, |ui| {
-            t.toggle_row(ui, tr!("Pause while gaming"), tr!("With something fullscreen, the wallpaper pauses on every monitor."), &mut self.config.pause_in_games);
+            t.toggle_row(ui, tr!("Pause while gaming"), tr!("With a fullscreen game, the wallpaper pauses on every monitor. An editor or a video does not count."), &mut self.config.pause_in_games);
             ui.separator();
             let c = &mut self.config;
             t.toggle_row(ui, tr!("Pause when the computer is busy"), tr!("It pauses when usage goes over the limit and comes back on its own. A click on the wallpaper wakes it for 30 seconds."), &mut c.pause_on_load);
@@ -932,6 +933,11 @@ fn main() -> eframe::Result {
     }
     vitral::legacy::migrate();
     i18n::set(&Config::load().unwrap_or_default().language);
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|a| a == "--rename") {
+        let (Some(file), Some(name)) = (args.next(), args.next()) else { return Ok(()) };
+        return rename::run(file.into(), name.to_string_lossy().into_owned());
+    }
     document::clean_drafts();
     // The first time, the wallpaper turns on by itself.
     let ready = vitral::bundled::refresh().and_then(|first| if first { Os::order(Order::Start) } else { Ok(()) });

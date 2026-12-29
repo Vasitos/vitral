@@ -1,6 +1,8 @@
 //! Linux: Wayland, PipeWire and systemd.
 mod covered;
 mod icons;
+mod menu;
+mod native;
 mod sound;
 mod tray;
 #[allow(unsafe_code)] // EGL takes the pointers of Wayland.

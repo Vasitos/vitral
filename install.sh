@@ -69,8 +69,6 @@ case "${XDG_CURRENT_DESKTOP:-}" in *GNOME*)
   # GNOME only finds a new extension when the session starts: then the panel turns it on.
   gnome-extensions enable vitral@vasitos.github.io 2> /dev/null || true
 esac
-# This wallpaper is drawn the first time: its images are not in git.
-[ -e wallpapers/comet/jump.tpz ] || python3 wallpapers/comet/draw.py "$bin"
 # Moves what 0.1.0 installed to the new names, so the next lines find it.
 "$bin" list > /dev/null
 # The ones that come with Vitral carry a mark: the editor opens them as a copy, because they are replaced here.

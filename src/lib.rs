@@ -7,6 +7,7 @@ pub mod install;
 pub mod asset;
 pub mod audio;
 pub mod legacy;
+pub mod kde;
 pub mod load;
 pub mod share;
 mod race;

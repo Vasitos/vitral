@@ -75,6 +75,8 @@ const IMAGE: &[Field] = &[
     LEVEL,
 ];
 const EFFECT: &[Field] = &[
+    c("", "picture", "Image", File, 0., "Only for effects that bring an image to life."),
+    c("", "mask", "Parts of the image", File, 0., "Red is how close it is, green what the wind moves and blue the water."),
     opacity!(1.),
     REACTS,
     STRENGTH,

@@ -6,7 +6,7 @@ use crate::{
     scene::{Action, Paint, Quad, stamp},
     stage::Stage,
 };
-use super::{Res, covered::{self, Windows}, icons::{self, Icon}, tray};
+use super::{Res, covered::{self, Windows}, icons::{self, Desk, Icon, Spots}, menu::{LEFT, Menu, RIGHT, Tools}, native, tray};
 use crate::platform::Order;
 use khronos_egl as egl;
 use crate::config::{Status, Config, config_file};
@@ -20,7 +20,10 @@ use smithay_client_toolkit::{
             timer::{TimeoutAction, Timer},
         },
         calloop_wayland_source::WaylandSource,
-        protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
+        protocols::{
+            wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
+            xdg::shell::client::xdg_positioner::{Anchor as Side, ConstraintAdjustment as Adjust, Gravity},
+        },
     },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
@@ -30,11 +33,12 @@ use smithay_client_toolkit::{
     },
     shell::{
         WaylandSurface,
-        xdg::{XdgShell, window::{Window, WindowConfigure, WindowDecorations, WindowHandler}},
+        xdg::{XdgPositioner, XdgSurface, popup::Popup, window::{Window, WindowConfigure, WindowDecorations, WindowHandler}},
         wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
     },
 };
 use std::{
+    ffi::OsStr,
     process::Command,
     time::{Duration, Instant},
 };
@@ -47,10 +51,20 @@ use wayland_sys::{client::*, ffi_dispatch};
 use wayland_egl::WlEglSurface;
 
 
-const LEFT: u32 = 0x110;
 /// Enough to see the longest reaction to a click in full.
 const AWAKE: Duration = Duration::from_secs(30);
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+/// Points the mouse has to move, with the button down, to take an icon with it.
+const DRAG: f32 = 6.;
+
+/// The left button is down on an icon.
+struct Held {
+    icon: usize,
+    /// Where it was pressed, inside the icon.
+    grip: [f32; 2],
+    /// Its corner in the space of all the monitors, once it has moved.
+    at: Option<[f32; 2]>,
+}
 
 struct Egl {
     connection: Connection,
@@ -102,7 +116,7 @@ pub fn offscreen<T>(draw: impl FnOnce(&mut Gfx) -> Result<T, String>) -> Res<T> 
 enum Shell {
     Layers(LayerShell),
     /// Without layers: these are plain windows, and the extension in `gnome/` puts them behind everything.
-    Gnome(XdgShell),
+    Gnome,
 }
 
 enum Face {
@@ -128,7 +142,8 @@ struct Screen {
     /// In points; in pixels it is this times `scale`.
     size: [f32; 2],
     scale: i32,
-    icons: bool,
+    /// Its place among the monitors, in points.
+    origin: [f32; 2],
     /// The compositor already showed the previous frame.
     ready: bool,
     /// Covered by windows; it is still drawn once so there is something to show.
@@ -140,6 +155,10 @@ struct Screen {
 impl Screen {
     fn pixels(&self) -> [f32; 2] {
         self.size.map(|v| v * self.scale as f32)
+    }
+
+    fn desk(&self) -> Desk {
+        Desk { name: self.name.clone(), size: self.size, main: self.origin == [0.; 2] }
     }
 
     fn wants_frame(&self) -> bool {
@@ -156,7 +175,11 @@ pub struct App {
     cursors: Option<CursorShapeManager>,
     pointer: Option<(wl_pointer::WlPointer, Option<WpCursorShapeDeviceV1>)>,
     handle: LoopHandle<'static, App>,
-    qh: QueueHandle<App>,
+    pub qh: QueueHandle<App>,
+    pub tools: Tools,
+    pub menu: Option<Menu>,
+    /// The menu of Plasma covers the monitor: the mouse leaves, and the icon stays lit until it comes back.
+    lit: bool,
     // Screens are closed by hand in `close`, before `egl`.
     screens: Vec<Screen>,
     egl: Egl,
@@ -164,6 +187,8 @@ pub struct App {
     stage: Stage,
     icons: Vec<Icon>,
     icon_tex: Vec<glow::Texture>,
+    left: Spots,
+    held: Option<Held>,
     hover_icon: Option<usize>,
     last_click: Option<(usize, Instant)>,
     audio: Attention,
@@ -196,7 +221,7 @@ pub fn run(config: Config) -> Res<()> {
 
     let shell = match LayerShell::bind(&globals, &qh) {
         Ok(l) => Shell::Layers(l),
-        Err(_) if covered::gnome_list().is_some() => Shell::Gnome(XdgShell::bind(&globals, &qh)?),
+        Err(_) if covered::gnome_list().is_some() => Shell::Gnome,
         Err(_) if super::is_desktop("GNOME") => Err(tr!("GNOME needs the Vitral extension: turn it on in “Extensions” (GNOME 49 or newer), and log out and back in if it is not there"))?,
         Err(_) => Err(tr!("this desktop does not allow wallpapers from other programs (wlr-layer-shell is missing)"))?,
     };
@@ -220,13 +245,18 @@ pub fn run(config: Config) -> Res<()> {
         cursors: CursorShapeManager::bind(&globals, &qh).ok(),
         pointer: None,
         handle: handle.clone(),
+        tools: Tools::new(&globals, &qh)?,
         qh,
+        menu: None,
+        lit: false,
         screens: Vec::new(),
         egl,
         gfx,
         stage: Stage::default(),
         icons: Vec::new(),
         icon_tex: Vec::new(),
+        left: icons::read_spots(),
+        held: None,
         hover_icon: None,
         last_click: None,
         audio: Attention::default(),
@@ -264,7 +294,7 @@ pub fn run(config: Config) -> Res<()> {
         }
         before = now;
         app.egl.collect();
-        if let Shell::Gnome(_) = app.shell {
+        if let Shell::Gnome = app.shell {
             // While the extension is away, as when the shell restarts, what was known stays.
             if covered::gnome_list().is_some_and(|text| app.windows.read(&text)) {
                 app.windows_changed();
@@ -279,14 +309,13 @@ pub fn run(config: Config) -> Res<()> {
     let every = Duration::from_secs(2);
     let measure = move |_: Instant, _: &mut (), app: &mut App| {
         let (cpu, gpu) = meter.sample();
-        app.guard.step(cpu, gpu, &app.config);
+        app.guard.step(cpu, gpu, app.windows.fullscreen(), &app.config);
         app.windows_changed();
-        let pause = match app.guard.reason {
-            _ if !app.paused => None,
-            Some(Reason::Cpu) => Some("cpu".into()),
-            Some(Reason::Gpu) => Some("gpu".into()),
-            None => Some("game".into()),
-        };
+        let pause = app.guard.reason().filter(|_| app.paused).map(|r| match r {
+            Reason::Cpu => "cpu".into(),
+            Reason::Gpu => "gpu".into(),
+            Reason::Game => "game".into(),
+        });
         let round = |v: Option<f32>| v.map(|v| v.round() as u32);
         Status { cpu: round(cpu), gpu: round(gpu), pause, pid: std::process::id() }.save();
         TimeoutAction::ToDuration(every)
@@ -313,9 +342,6 @@ impl App {
         let new = Config::load()?;
         crate::i18n::set(&new.language);
         let old = std::mem::replace(&mut self.config, new);
-        if !self.config.pause_on_load {
-            self.guard = Guard::default();
-        }
         if (self.config.tray, &self.config.language) != (old.tray, &old.language) {
             self.show_tray();
         }
@@ -349,11 +375,15 @@ impl App {
             return;
         }
         self.opened = Some(Instant::now());
+        self.run_panel(&[]);
+    }
+
+    pub fn run_panel(&self, args: &[&OsStr]) {
         let panel = crate::panel();
         // Outside the service of the wallpaper: without its limits, and it stays open when the wallpaper turns off.
-        let apart = Command::new("systemd-run").args(["--user", "--collect", "--quiet", "--setenv=WAYLAND_DISPLAY"]).arg(&panel).status();
+        let apart = Command::new("systemd-run").args(["--user", "--collect", "--quiet", "--setenv=WAYLAND_DISPLAY"]).arg(&panel).args(args).status();
         if !apart.is_ok_and(|s| s.success()) {
-            crate::spawn(&mut Command::new(panel));
+            crate::spawn(Command::new(panel).args(args));
         }
     }
 
@@ -386,13 +416,99 @@ impl App {
             }
             icon.image.data = Vec::new();
         }
+        if icons::follow(&self.icons, &icons, &mut self.left) {
+            self.save_spots();
+        }
         self.icons = icons;
-        self.hover_icon = None;
+        (self.hover_icon, self.held) = (None, None);
+        self.place_icons();
+    }
+
+    /// Puts the icons on the monitors there are now.
+    fn place_icons(&mut self) {
+        let desks: Vec<_> = self.screens.iter().map(Screen::desk).collect();
+        icons::arrange(&mut self.icons, &self.left, &desks);
+        self.show_icons();
+    }
+
+    fn show_icons(&mut self) {
         for i in 0..self.screens.len() {
             self.set_input_region(i);
             self.screens[i].drawn = None;
         }
         self.schedule();
+    }
+
+    /// The mouse moves with the button down on an icon.
+    fn drag(&mut self, p: [f32; 2]) {
+        let Some(held) = &mut self.held else { return };
+        let at = [p[0] - held.grip[0], p[1] - held.grip[1]];
+        let Some((name, cell)) = &self.icons[held.icon].spot else { return };
+        let Some(home) = self.screens.iter().find(|s| s.name == *name) else { return };
+        let [x, y, ..] = icons::place(*cell);
+        if held.at.is_none() && (at[0] - x - home.origin[0]).hypot(at[1] - y - home.origin[1]) < DRAG {
+            return;
+        }
+        held.at = Some(at);
+        (self.last_click, self.hover_icon) = (None, None);
+        self.screens.iter_mut().for_each(|s| s.drawn = None);
+        self.schedule();
+    }
+
+    fn release(&mut self) {
+        let Some(Held { icon, at: Some([x, y]), .. }) = self.held.take() else { return };
+        let middle = [x + icons::CELL[0] / 2., y + icons::CELL[1] / 2.];
+        let inside = |s: &&Screen| (0..2).all(|i| (s.origin[i]..s.origin[i] + s.size[i]).contains(&middle[i]));
+        // Dropped where there is no monitor, it goes back.
+        if let Some(s) = self.screens.iter().find(inside) {
+            icons::drop_at(&mut self.icons, icon, &s.desk(), [x - s.origin[0], y - s.origin[1]], &mut self.left);
+            self.save_spots();
+        }
+        self.show_icons();
+    }
+
+    fn save_spots(&self) {
+        if let Err(e) = icons::save_spots(&self.left) {
+            eprintln!("vitral: icons: {e}");
+        }
+    }
+
+    /// `false` if this system does not have it.
+    fn plasma_menu(&self, screen: usize, icon: usize, at: [f32; 2]) -> bool {
+        let (s, icon) = (&self.screens[screen], &self.icons[icon]);
+        let [x, y, w, _] = icon.spot.as_ref().map_or([0.; 4], |s| icons::place(s.1));
+        native::open(&icon.path, &s.name, at, [x, y + icons::NAME, w])
+    }
+
+    /// The menu of an icon, with its corner at that point of the screen.
+    fn open_menu(&mut self, screen: usize, icon: usize, [x, y]: [f32; 2], serial: u32) -> Res<()> {
+        let (s, icon) = (&self.screens[screen], &self.icons[icon]);
+        let mut menu = Menu::new(&self.tools, icon.path.clone(), icon.label.clone(), s.scale)?;
+        let place = XdgPositioner::new(&self.tools.xdg)?;
+        let [w, h] = menu.size();
+        place.set_size(w, h);
+        place.set_anchor_rect(x as i32, y as i32, 1, 1);
+        place.set_anchor(Side::BottomRight);
+        place.set_gravity(Gravity::BottomRight);
+        // Near an edge it opens towards the other side.
+        place.set_constraint_adjustment(Adjust::FlipX | Adjust::FlipY | Adjust::SlideX | Adjust::SlideY);
+        let parent = if let Face::Window(w) = &s.face { Some(w.xdg_surface()) } else { None };
+        let popup = Popup::from_surface(parent, &place, &self.qh, self.compositor.create_surface(&self.qh), &self.tools.xdg)?;
+        if let Face::Layer(l) = &s.face {
+            l.get_popup(popup.xdg_popup());
+        }
+        if let Some(seat) = self.tools.seat() {
+            popup.xdg_popup().grab(seat, serial);
+        }
+        popup.wl_surface().commit();
+        menu.show(popup);
+        self.menu = Some(menu);
+        Ok(())
+    }
+
+    pub fn close_menu(&mut self) {
+        self.menu = None;
+        self.hover(None);
     }
 
     fn open(&mut self, output: wl_output::WlOutput) {
@@ -414,8 +530,8 @@ impl App {
                 layer.commit();
                 Face::Layer(layer)
             }
-            Shell::Gnome(shell) => {
-                let window = shell.create_window(surface, WindowDecorations::None, &self.qh);
+            Shell::Gnome => {
+                let window = self.tools.xdg.create_window(surface, WindowDecorations::None, &self.qh);
                 // The extension finds the window by this, and its monitor by the title.
                 window.set_app_id("vitral-wallpaper");
                 window.set_title(&*name);
@@ -423,16 +539,17 @@ impl App {
                 Face::Window(window)
             }
         };
-        let icons = info.logical_position == Some((0, 0));
+        let origin = info.logical_position.map_or([0.; 2], |(x, y)| [x as f32, y as f32]);
         let size = info.logical_size.map_or([1.; 2], |(w, h)| [w as f32, h as f32]);
-        self.screens.push(Screen { output, name, face, target: None, size, scale: info.scale_factor, icons, ready: false, covered: false, drawn: None });
+        self.screens.push(Screen { output, name, face, target: None, size, scale: info.scale_factor, origin, ready: false, covered: false, drawn: None });
+        self.place_icons();
         self.sync(true);
     }
 
     /// Stills covered monitors and wakes the uncovered ones.
     pub fn windows_changed(&mut self) {
-        let game = self.config.pause_in_games && self.windows.fullscreen();
-        self.paused = game || (self.guard.reason.is_some() && Instant::now() >= self.awake);
+        let reason = self.guard.reason();
+        self.paused = reason == Some(Reason::Game) || (reason.is_some() && Instant::now() >= self.awake);
         for s in &mut self.screens {
             let info = self.outputs.info(&s.output);
             let area = info.and_then(|i| Some((i.logical_position?, i.logical_size?)));
@@ -448,6 +565,8 @@ impl App {
             let _ = self.egl.api.make_current(self.egl.display, None, None, Some(self.egl.context));
             let _ = self.egl.api.destroy_surface(self.egl.display, surface);
         }
+        (self.held, self.menu) = (None, None);
+        self.place_icons();
     }
 
     fn resize(&mut self, i: usize) -> Res<()> {
@@ -468,8 +587,7 @@ impl App {
         opaque.add(0, 0, w, h);
         s.face.wl().set_opaque_region(Some(opaque.wl_region()));
         (s.ready, s.drawn) = (true, None);
-        self.set_input_region(i);
-        self.schedule();
+        self.place_icons();
         Ok(())
     }
 
@@ -479,7 +597,7 @@ impl App {
         let Ok(region) = Region::new(&self.compositor) else { return };
         let Some(show) = self.stage.on(&s.name) else { return };
         let view = show.view(s.size);
-        let icons = (0..if s.icons { self.icons.len() } else { 0 }).map(|n| icons::place(n, s.size[1]));
+        let icons = icons_on(&self.icons, &s.name).map(|(_, area)| area);
         for [x, y, w, h] in show.scene.hits().filter(|_| self.config.clicks).map(|r| view.to_screen(r)).chain(icons) {
             region.add(x as i32, y as i32, w as i32, h as i32);
         }
@@ -519,8 +637,12 @@ impl App {
             api.make_current(*display, Some(*surface), Some(*surface), Some(*context))?;
             let [w, h] = s.pixels();
             show.paint(&mut self.gfx, [w, h], self.config.detail, &audio)?;
-            if s.icons && !self.icon_tex.is_empty() {
-                let icons = icon_quads(self.icon_tex.len(), self.hover_icon, s.size[1]);
+            // One taken by the mouse goes on top, and it can be between two monitors.
+            let taken = self.held.as_ref().and_then(|h| Some((h.icon, h.at?)));
+            let still = icons_on(&self.icons, &s.name).filter(|(i, _)| taken.is_none_or(|t| t.0 != *i));
+            let moving = taken.map(|(i, [x, y])| (i, [x - s.origin[0], y - s.origin[1], icons::CELL[0], icons::CELL[1]]));
+            let icons = icon_quads(still.chain(moving), self.hover_icon);
+            if !icons.is_empty() {
                 self.gfx.draw(View { scale: s.scale as f32, x: 0., y: 0. }, w, h, &self.icon_tex, &icons, None);
             }
             let wl = s.face.wl();
@@ -535,20 +657,19 @@ impl App {
 
     fn hover(&mut self, icon: Option<usize>) {
         if std::mem::replace(&mut self.hover_icon, icon) != icon {
-            self.screens.iter_mut().filter(|s| s.icons).for_each(|s| s.drawn = None);
+            self.screens.iter_mut().for_each(|s| s.drawn = None);
+            self.schedule();
         }
     }
 
-    fn icon_at(&self, s: &Screen, x: f32, y: f32) -> Option<usize> {
-        let hit = |i: &usize| {
-            let [ix, iy, w, h] = icons::place(*i, s.size[1]);
-            x >= ix && x < ix + w && y >= iy && y < iy + h
-        };
-        (0..self.icons.len()).find(hit).filter(|_| s.icons)
+    /// The icon under the mouse, and the point inside it.
+    fn icon_at(&self, s: &Screen, x: f32, y: f32) -> Option<(usize, [f32; 2])> {
+        let inside = |(i, [ix, iy, w, h]): (usize, [f32; 4])| (x >= ix && x < ix + w && y >= iy && y < iy + h).then_some((i, [x - ix, y - iy]));
+        icons_on(&self.icons, &s.name).find_map(inside)
     }
 
-    fn click(&mut self, monitor: &str, icon: Option<usize>, p: [f32; 2]) {
-        let Some(i) = icon else {
+    fn click(&mut self, monitor: &str, icon: Option<(usize, [f32; 2])>, p: [f32; 2]) {
+        let Some((i, grip)) = icon else {
             self.awake = Instant::now() + AWAKE;
             self.windows_changed();
             let args = match self.stage.on_mut(monitor).and_then(|s| s.scene.click(p)) {
@@ -558,6 +679,7 @@ impl App {
             };
             return crate::spawn(Command::new("playerctl").arg(args));
         };
+        self.held = Some(Held { icon: i, grip, at: None });
         match self.last_click.take() {
             Some((last, at)) if last == i && at.elapsed() < DOUBLE_CLICK => icons::open(&self.icons[i].path),
             _ => self.last_click = Some((i, Instant::now())),
@@ -565,14 +687,21 @@ impl App {
     }
 }
 
-fn icon_quads(n: usize, hover: Option<usize>, height: f32) -> Vec<Quad> {
-    let quad = |i: usize, tex, color, grow: f32| {
-        let [x, y, w, h] = icons::place(i, height);
+/// The icons of a monitor and where they are in it.
+fn icons_on<'a>(icons: &'a [Icon], monitor: &'a str) -> impl Iterator<Item = (usize, [f32; 4])> + 'a {
+    icons.iter().enumerate().filter_map(move |(i, icon)| icon.spot.as_ref().filter(|s| s.0 == monitor).map(|s| (i, icons::place(s.1))))
+}
+
+fn icon_quads(icons: impl Iterator<Item = (usize, [f32; 4])>, hover: Option<usize>) -> Vec<Quad> {
+    let quad = |[x, y, w, h]: [f32; 4], tex, color, grow: f32| {
         let center = [x + w / 2., y + h / 2.];
         Quad { tex, layer: 0, center, half: [w / 2. * grow, h / 2. * grow], rot: 0., mirror: false, color, add: false }
     };
-    let glow = hover.map(|i| Quad { add: true, ..quad(i, Paint::Light, [0.8, 0.7, 1., 0.6], 1.2) });
-    glow.into_iter().chain((0..n).map(|i| quad(i, Paint::Image(i), [1.; 4], 1.))).collect()
+    let one = |(i, area)| {
+        let glow = (hover == Some(i)).then(|| Quad { add: true, ..quad(area, Paint::Light, [0.8, 0.7, 1., 0.6], 1.2) });
+        glow.into_iter().chain([quad(area, Paint::Image(i), [1.; 4], 1.)])
+    };
+    icons.flat_map(one).collect()
 }
 
 impl CompositorHandler for App {
@@ -607,10 +736,10 @@ impl OutputHandler for App {
     }
 
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
-        let origin = self.outputs.info(&output).and_then(|i| i.logical_position) == Some((0, 0));
-        if let Some(i) = self.screens.iter().position(|s| s.output == output) {
-            self.screens[i].icons = origin;
-            self.set_input_region(i);
+        let origin = self.outputs.info(&output).and_then(|i| i.logical_position);
+        if let Some((s, (x, y))) = self.screens.iter_mut().find(|s| s.output == output).zip(origin) {
+            s.origin = [x as f32, y as f32];
+            self.place_icons();
         }
         self.windows_changed();
     }
@@ -667,6 +796,9 @@ impl SeatHandler for App {
     }
 
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
+        if cap == Capability::Keyboard {
+            self.tools.keyboard(Some(seat.clone()), qh);
+        }
         if cap == Capability::Pointer && self.pointer.is_none() {
             if let Ok(p) = self.seats.get_pointer(qh, &seat) {
                 let shape = self.cursors.as_ref().map(|c| c.get_shape_device(&p, qh));
@@ -675,7 +807,10 @@ impl SeatHandler for App {
         }
     }
 
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, cap: Capability) {
+    fn remove_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: wl_seat::WlSeat, cap: Capability) {
+        if cap == Capability::Keyboard {
+            self.tools.keyboard(None, qh);
+        }
         if cap == Capability::Pointer {
             if let Some((p, shape)) = self.pointer.take() {
                 shape.inspect(|s| s.destroy());
@@ -691,25 +826,56 @@ impl SeatHandler for App {
 impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for e in events {
-            let Some(s) = self.screens.iter().find(|s| s.face.wl() == &e.surface) else { continue };
+            if let (PointerEventKind::Enter { serial }, Some((_, Some(shape)))) = (&e.kind, &self.pointer) {
+                let over_menu = !self.screens.iter().any(|s| s.face.wl() == &e.surface);
+                shape.set_shape(*serial, if over_menu { Shape::Default } else { Shape::Pointer });
+            }
+            if self.menu_mouse(e) {
+                continue;
+            }
+            let Some(i) = self.screens.iter().position(|s| s.face.wl() == &e.surface) else { continue };
+            let s = &self.screens[i];
             let (x, y) = (e.position.0 as f32, e.position.1 as f32);
             let Some(show) = self.stage.on(&s.name) else { continue };
             let p = show.view(s.size).to_scene(x, y);
             let (icon, name) = (self.icon_at(s, x, y), s.name.clone());
+            // While the button is down, the compositor keeps sending the mouse here even over another monitor.
+            let everywhere = [x + s.origin[0], y + s.origin[1]];
             match e.kind {
                 PointerEventKind::Leave { .. } => {
-                    self.hover(None);
+                    self.held = None;
+                    // While its menu is open, the icon stays lit.
+                    if self.menu.is_none() && !self.lit {
+                        self.hover(None);
+                    }
                     self.stage.pointer(None);
                     continue;
                 }
-                PointerEventKind::Enter { serial } => {
-                    if let Some((_, Some(shape))) = &self.pointer {
-                        shape.set_shape(serial, Shape::Pointer);
+                PointerEventKind::Enter { .. } => self.lit = false,
+                // The first click outside only closes the menu.
+                PointerEventKind::Press { button: LEFT, .. } if self.menu.is_some() => self.close_menu(),
+                PointerEventKind::Press { button: RIGHT, serial, .. } => {
+                    self.close_menu();
+                    if let Some((icon, _)) = icon.filter(|_| self.held.is_none()) {
+                        self.hover(Some(icon));
+                        self.lit = self.plasma_menu(i, icon, [x, y]);
+                        if self.lit {
+                            continue;
+                        }
+                        if let Err(e) = self.open_menu(i, icon, [x, y], serial) {
+                            eprintln!("vitral: menu: {e}");
+                        }
                     }
                 }
                 PointerEventKind::Press { button: LEFT, .. } => self.click(&name, icon, p),
+                PointerEventKind::Release { button: LEFT, .. } => self.release(),
+                PointerEventKind::Motion { .. } => self.drag(everywhere),
                 _ => {}
             }
+            if self.held.as_ref().is_some_and(|h| h.at.is_some()) {
+                continue;
+            }
+            let icon = icon.map(|(i, _)| i);
             self.hover(icon);
             self.stage.pointer(icon.is_none().then_some((&name, p)));
         }

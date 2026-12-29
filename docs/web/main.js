@@ -120,9 +120,7 @@ for (const h of $$('[data-split]')) {
 // ---- Music
 
 const music = new Music();
-// In silence the aurora is almost dark, and it is the first thing people see.
-const SOFT = { ...SILENCE, bands: SILENCE.bands.map(() => 0.45), bass: 0.45, mids: 0.45, volume: 0.45 };
-const listen = () => (music.playing ? music.listen() : current === 'lake' ? SOFT : SILENCE);
+const listen = () => (music.playing ? music.listen() : SILENCE);
 const panes = $$('.panes i');
 function sound(on = !music.playing) {
   on ? music.play().catch(() => sound(false)) : music.stop();
@@ -152,7 +150,7 @@ try {
 }
 
 const hint = $('[data-hint]');
-const chosen = { top: 'lake' };
+const chosen = { top: 'moonlit-pier' };
 let current;
 async function put(id) {
   if (id === current) return;
@@ -209,11 +207,11 @@ $('[data-poke]').addEventListener('click', () => touch(innerWidth * 0.45, innerH
 
 const dock = $('[data-dock]');
 dock.hidden = false;
-dock.append(...['lake', 'jellyfish', 'shrine', 'koi', 'window', 'tide', 'black-hole', 'astronaut'].map((id) => {
+dock.append(...['moonlit-pier', 'crimson-field', 'giants-shore', 'lantern-alley', 'lost-falls', 'rainy-attic', 'astronaut', 'code-rain'].map((id) => {
   const b = document.createElement('button');
   b.type = 'button';
   b.dataset.pick = id;
-  b.setAttribute('aria-pressed', id === 'lake');
+  b.setAttribute('aria-pressed', id === 'moonlit-pier');
   b.innerHTML = `<img src="img/${id}.webp" alt="" width="640" height="360"><span></span>`;
   b.lastChild.textContent = WALLPAPERS[id].name;
   b.addEventListener('click', () => { chosen.top = id; put(id); });
@@ -224,24 +222,6 @@ $$('[data-try]').forEach((b) => b.addEventListener('click', () => {
   $('#top').scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth' });
   put(chosen.top);
 }));
-
-// ---- The day goes by with the scroll
-
-const day = $('[data-day]');
-const clock = $('[data-clock]');
-function hour() {
-  const { top, height } = day.getBoundingClientRect();
-  if (top > innerHeight || top + height < 0) return;
-  const at = Math.min(1, Math.max(0, -top / (height - innerHeight)));
-  const h = (5.4 + at * 17.6) % 24;
-  if (backdrop) {
-    backdrop.hour = h;
-    if (!backdrop.running && current === 'valley') backdrop.draw();
-  }
-  clock.textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
-}
-addEventListener('scroll', hour, { passive: true });
-hour();
 
 // ---- A desktop that stops when it is covered, and an effect to edit. Each starts when it comes into view.
 
@@ -270,7 +250,7 @@ let covered = false;
 let deskLive;
 small($('canvas', desk), (live) => {
   deskLive = live;
-  live.show(WALLPAPERS.koi).then(() => desk.classList.add('live')).catch(console.warn);
+  live.show(WALLPAPERS['rainy-attic']).then(() => desk.classList.add('live')).catch(console.warn);
   live.wake = () => { live.visible && !covered && !calm.matches && !live.tired ? live.start() : live.stop(); };
 });
 cover.addEventListener('click', () => {

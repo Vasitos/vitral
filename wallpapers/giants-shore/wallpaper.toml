@@ -1,0 +1,26 @@
+name = "Giant's shore"
+size = [2560, 1440]
+
+[[layer]]
+name = "Living picture"
+type = "effect"
+file = "living.glsl"
+picture = "picture.png"
+mask = "mask.png"
+settings = { clouds = 0.4 }
+
+[[layer]]
+name = "Stardust"
+type = "particles"
+files = ["glow.svg"]
+origin = [1280, 1000]
+spread = [2500, 800]
+per_second = 9
+always = true
+life = 9
+speed = 34
+angle = 80
+fan = 160
+sway = 40
+size = [8, 24]
+colors = [[0.6, 0.85, 1.0], [1.0, 0.6, 0.95]]

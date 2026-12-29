@@ -17,6 +17,9 @@ uniform vec2 mouse; uniform vec2 touch; uniform float hour;
 in vec2 uv; out vec4 u_out;
 #line 1
 `;
+// The image of a layer and its mask, for the code that asks for them.
+const pictures = (source) => ['picture', 'mask'].filter((n) => source.includes(`${n}(`))
+  .map((n) => `uniform sampler2D u_${n}; vec4 ${n}(vec2 uv) { return texture(u_${n}, uv); }\n`).join('');
 const TAIL = `
 void main() { vec4 c = clamp(effect(uv), 0.0, 1.0); c.a *= u_color.a; u_out = vec4(c.rgb * u_color.rgb * c.a, c.a * (1.0 - u_add)); }`;
 
@@ -38,7 +41,7 @@ export class Live {
     if (!this.gl || this.gl.isContextLost()) throw new Error('WebGL 2 is missing');
     this.parallel = this.gl.getExtension('KHR_parallel_shader_compile');
     this.gl.bindVertexArray(this.gl.createVertexArray());
-    Object.assign(this, { most, pace, scale: 1, scene: null, time: 24, mouse: [0.5, 0.5], hour: null, frames: 0, slow: 0, programs: new Map(), last: 0, wants: 0 });
+    Object.assign(this, { most, pace, scale: 1, scene: null, textures: new Map(), time: 24, mouse: [0.5, 0.5], hour: null, frames: 0, slow: 0, programs: new Map(), last: 0, wants: 0 });
     canvas.addEventListener('webglcontextlost', () => { this.lost = true; this.onlost?.(); });
   }
 
@@ -46,7 +49,7 @@ export class Live {
     if (this.programs.has(source)) return this.programs.get(source);
     const gl = this.gl;
     const id = gl.createProgram();
-    const shaders = [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, HEAD + source + TAIL]].map(([kind, code]) => {
+    const shaders = [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, HEAD.replace('#line 1', () => `${pictures(source)}#line 1`) + source + TAIL]].map(([kind, code]) => {
       const s = gl.createShader(kind);
       gl.shaderSource(s, code);
       gl.compileShader(s);
@@ -63,10 +66,25 @@ export class Live {
     }
     const at = (name) => gl.getUniformLocation(id, name);
     const program = { id, given: Object.fromEntries(GIVEN.map((n) => [n, at(n)])), view: at('u_view'), rect: at('u_rect'), color: at('u_color'), add: at('u_add') };
+    program.own = params(source).map((p) => ({ ...p, at: at(p.name) }));
     gl.useProgram(id);
-    for (const { name, value } of params(source)) value.length === 3 ? gl.uniform3fv(at(name), value) : gl.uniform1f(at(name), value[0]);
+    ['u_picture', 'u_mask'].forEach((n, unit) => gl.uniform1i(at(n), unit));
     this.programs.set(source, program);
     return program;
+  }
+
+  async texture(file) {
+    if (this.textures.has(file)) return this.textures.get(file);
+    const { gl } = this;
+    const image = await fetch(file).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`${file}: ${r.status}`))))
+      .then((b) => createImageBitmap(b, { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' }));
+    const id = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, id);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    image.close();
+    this.textures.set(file, id);
+    return id;
   }
 
   /** Puts a wallpaper on once it is ready; until then the previous one stays. Tells whether it is the one on screen. */
@@ -74,11 +92,15 @@ export class Live {
     const turn = ++this.wants;
     const layers = await Promise.all(wallpaper.layers.map(async (l) => {
       const source = l.source ?? (l.source = await fetch(l.file).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`${l.file}: ${r.status}`)))));
-      return { ...l, program: await this.compile(source) };
+      const [program, ...pictures] = await Promise.all([this.compile(source), ...(l.pictures ?? []).map((f) => this.texture(f))]);
+      return { ...l, program, textures: pictures };
     }));
     if (turn !== this.wants) return false;
     this.scene = { wallpaper, layers, events: {} };
     this.draw();
+    // Only the images of the one on screen stay in the card.
+    const used = new Set(layers.flatMap((l) => l.textures));
+    for (const [file, id] of this.textures) if (!used.has(id)) { this.gl.deleteTexture(id); this.textures.delete(file); }
     return true;
   }
 
@@ -121,14 +143,19 @@ export class Live {
       const [left, top, wide, tall] = l.area;
       const event = this.scene.events[l.event];
       const on = ([a, b]) => [(a * SIZE[0] - left) / wide, (b * SIZE[1] - top) / tall];
-      const { given: at, id, view, rect, color, add } = l.program;
+      const { given: at, id, view, rect, color, add, own } = l.program;
       gl.useProgram(id);
+      l.textures.forEach((t, unit) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); });
+      for (const { name, value, at } of own) {
+        const v = l.settings?.[name] ?? value;
+        value.length === 3 ? gl.uniform3fv(at, v) : gl.uniform1f(at, v);
+      }
       gl.uniform4f(view, (2 * k) / w, (-2 * k) / h, (2 * x) / w - 1, 1 - (2 * y) / h);
       gl.uniform4f(rect, left, top, wide, tall);
       gl.uniform4f(color, 1, 1, 1, Math.min(1, l.base + l.gain * audio.volume));
       gl.uniform1f(add, l.add ? 1 : 0);
       gl.uniform1f(at.time, this.time);
-      gl.uniform2f(at.size, wide, tall);
+      gl.uniform2f(at.size, ...(l.size ?? [wide, tall]));
       gl.uniform1f(at.since, event ? this.time - event.time : 3600);
       gl.uniform1fv(at.bands, audio.bands);
       for (const name of ['bass', 'mids', 'treble', 'volume', 'beat']) gl.uniform1f(at[name], audio[name]);

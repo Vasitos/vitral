@@ -1,15 +1,34 @@
 //! Icons from `~/Desktop`, drawn by vitral because its surface covers the desktop's own.
-use crate::asset::{Asset, FONTS, escape, render_svg};
+use crate::{asset::{Asset, FONTS, escape, render_svg}, config::{config_file, write_file}};
 use resvg::usvg;
-use std::{collections::HashMap, env, fs, path::{Path, PathBuf}, process::Command};
+use std::{collections::{BTreeMap, HashMap}, env, fs, path::{Path, PathBuf}, process::Command};
 
 pub const CELL: [f32; 2] = [104., 112.];
 const MARGIN: f32 = 16.;
+/// Where the name starts, from the top of the cell.
+pub const NAME: f32 = 72.;
 const FONT: &str = r#"font-family="Noto Sans, sans-serif, DejaVu Sans, Liberation Sans" font-size="12.5""#;
 
 pub struct Icon {
     pub path: PathBuf,
+    /// What is read under it.
+    pub label: String,
     pub image: Asset,
+    /// Where it is now, if there is a monitor for it.
+    pub spot: Option<Spot>,
+}
+
+/// The name of a monitor, and the column and row in it.
+pub type Spot = (String, [u32; 2]);
+/// Where the person left each file, by its name.
+pub type Spots = BTreeMap<String, Spot>;
+
+/// A monitor to put icons on.
+pub struct Desk {
+    pub name: String,
+    pub size: [f32; 2],
+    /// The one that takes the icons nobody has moved.
+    pub main: bool,
 }
 
 pub fn desktop_dir() -> PathBuf {
@@ -23,10 +42,82 @@ pub fn desktop_dir() -> PathBuf {
     })
 }
 
-/// Position of each icon: columns from top to bottom, leaving the taskbar free.
-pub fn place(i: usize, screen_height: f32) -> [f32; 4] {
-    let rows = (((screen_height - MARGIN * 2. - 48.) / CELL[1]) as usize).max(1);
-    [MARGIN + (i / rows) as f32 * CELL[0], MARGIN + (i % rows) as f32 * CELL[1], CELL[0], CELL[1]]
+/// How many columns and rows fit, leaving the taskbar free.
+fn grid([w, h]: [f32; 2]) -> [u32; 2] {
+    [(w - MARGIN * 2.) / CELL[0], (h - MARGIN * 2. - 48.) / CELL[1]].map(|n| (n as u32).max(1))
+}
+
+pub fn place([column, row]: [u32; 2]) -> [f32; 4] {
+    [MARGIN + column as f32 * CELL[0], MARGIN + row as f32 * CELL[1], CELL[0], CELL[1]]
+}
+
+/// The cell for an icon dropped with its corner at `p`.
+fn nearest(p: [f32; 2], size: [f32; 2]) -> [u32; 2] {
+    let most = grid(size);
+    [0, 1].map(|i| (((p[i] - MARGIN) / CELL[i]).round().max(0.) as u32).min(most[i] - 1))
+}
+
+fn name(icon: &Icon) -> String {
+    icon.path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// Puts each icon where it was left. The rest fill the free cells of the main monitor, in columns from top to bottom.
+pub fn arrange(icons: &mut [Icon], left: &Spots, desks: &[Desk]) {
+    let mut taken = Vec::new();
+    for icon in icons.iter_mut() {
+        let fits = |(m, [c, r]): &&Spot| desks.iter().any(|d| d.name == *m && { let [cs, rs] = grid(d.size); *c < cs && *r < rs });
+        icon.spot = left.get(&name(icon)).filter(fits).filter(|s| !taken.contains(*s)).cloned();
+        taken.extend(icon.spot.clone());
+    }
+    let Some(main) = desks.iter().find(|d| d.main) else { return };
+    let rows = grid(main.size)[1];
+    let mut free = (0..).map(|i| (main.name.clone(), [i / rows, i % rows])).filter(|s| !taken.contains(s));
+    icons.iter_mut().filter(|i| i.spot.is_none()).for_each(|i| i.spot = free.next());
+}
+
+/// Leaves an icon with its corner at `p` of that monitor. If there was another one, they swap places.
+pub fn drop_at(icons: &mut [Icon], i: usize, desk: &Desk, p: [f32; 2], left: &mut Spots) {
+    // The ones nobody had moved stay where they are seen, instead of filling the gap.
+    for icon in icons.iter() {
+        if let Some(s) = &icon.spot {
+            left.entry(name(icon)).or_insert_with(|| s.clone());
+        }
+    }
+    let to = Some((desk.name.clone(), nearest(p, desk.size)));
+    let from = std::mem::replace(&mut icons[i].spot, to.clone());
+    if let Some(other) = (0..icons.len()).find(|&n| n != i && icons[n].spot == to) {
+        icons[other].spot = from;
+        left.extend(icons[other].spot.clone().map(|s| (name(&icons[other]), s)));
+    }
+    left.extend(to.map(|s| (name(&icons[i]), s)));
+    left.retain(|n, _| icons.iter().any(|i| name(i) == *n));
+}
+
+/// If the only difference is that a file has another name, it stays where it was. Tells whether that happened.
+pub fn follow(old: &[Icon], new: &[Icon], left: &mut Spots) -> bool {
+    let missing = |from: &[Icon], other: &[Icon]| from.iter().position(|i| !other.iter().any(|o| o.path == i.path));
+    if old.len() != new.len() {
+        return false;
+    }
+    let (Some(before), Some(after)) = (missing(old, new), missing(new, old)) else { return false };
+    let same = old.iter().filter(|o| new.iter().any(|n| n.path == o.path)).count() == old.len() - 1;
+    let Some(spot) = old[before].spot.clone().filter(|_| same) else { return false };
+    left.remove(&name(&old[before]));
+    left.insert(name(&new[after]), spot);
+    true
+}
+
+fn file() -> PathBuf {
+    config_file().with_file_name("icons.toml")
+}
+
+/// If it cannot be read, the icons go back to their columns.
+pub fn read_spots() -> Spots {
+    fs::read_to_string(file()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+}
+
+pub fn save_spots(left: &Spots) -> Result<(), String> {
+    write_file(&file(), &toml::to_string(left).map_err(|e| e.to_string())?)
 }
 
 pub fn load() -> Vec<Icon> {
@@ -44,10 +135,10 @@ pub fn load() -> Vec<Icon> {
     let resolvers = usvg::Resolvers { font: &*FONTS, ..Default::default() };
     let icon = |path: PathBuf| {
         let (label, names) = describe(&path, &kinds);
-        let file = names.iter().find_map(|n| find(n, &theme));
+        let file = names.iter().find_map(|n| find(n, &theme, 64));
         let svg = draw(&label, file.as_deref(), &resolvers);
         match render_svg(svg.as_bytes(), &resolvers) {
-            Ok(image) => Some(Icon { path, image }),
+            Ok(image) => Some(Icon { path, label, image, spot: None }),
             Err(e) => {
                 eprintln!("vitral: icon {}: {e}", path.display());
                 None
@@ -64,17 +155,17 @@ pub fn open(path: &Path) {
     crate::spawn(Command::new("systemd-run").args(scope).arg(path));
 }
 
-fn theme() -> String {
+pub fn theme() -> String {
     let out = Command::new("kreadconfig6").args(["--file", "kdeglobals", "--group", "Icons", "--key", "Theme"]).output();
     let name = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     if name.is_empty() { "breeze".into() } else { name }
 }
 
-fn find(name: &str, theme: &str) -> Option<PathBuf> {
+pub fn find(name: &str, theme: &str, size: u16) -> Option<PathBuf> {
     if name.starts_with('/') {
         return Some(name.into()).filter(|p: &PathBuf| p.exists());
     }
-    [theme, "breeze", "hicolor"].iter().find_map(|t| freedesktop_icons::lookup(name).with_size(64).with_theme(t).find())
+    [theme, "breeze", "hicolor"].iter().find_map(|t| freedesktop_icons::lookup(name).with_size(size).with_theme(t).find())
 }
 
 /// The icons `gio` gives each file. Asked all at once: one at a time freezes the wallpaper.
@@ -137,8 +228,8 @@ fn wrap(label: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
     lines
 }
 
-fn text_width(text: &str, resolvers: &usvg::Resolvers) -> f32 {
-    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><text {FONT} y="9">{}</text></svg>"#, escape(text));
+pub fn text_width(text: &str, font: &str, resolvers: &usvg::Resolvers) -> f32 {
+    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><text {font} y="9">{}</text></svg>"#, escape(text));
     usvg::Tree::from_data(svg.as_bytes(), &Default::default(), resolvers).map_or(0., |t| t.root().abs_bounding_box().map_or(0., |b| b.width()))
 }
 
@@ -147,10 +238,10 @@ fn draw(label: &str, icon: Option<&Path>, resolvers: &usvg::Resolvers) -> String
     let image = icon.map_or(String::new(), |p| {
         format!(r#"<image x="{}" y="6" width="64" height="64" href="{}"/>"#, w / 2. - 32., escape(&p.to_string_lossy()))
     });
-    let text: String = wrap(label, |t| text_width(t, resolvers) <= w - 10.)
+    let text: String = wrap(label, |t| text_width(t, FONT, resolvers) <= w - 10.)
         .iter()
         .enumerate()
-        .map(|(i, l)| format!(r#"<text x="{}" y="{}">{}</text>"#, w / 2., 86 + i * 15, escape(l)))
+        .map(|(i, l)| format!(r#"<text x="{}" y="{}">{}</text>"#, w / 2., NAME + 14. + i as f32 * 15., escape(l)))
         .collect();
     format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}">{image}<g {FONT} text-anchor="middle" fill="#fff" stroke="#000" stroke-opacity=".7" stroke-width="3" stroke-linejoin="round" paint-order="stroke">{text}</g></svg>"##
@@ -170,8 +261,8 @@ mod tests {
         assert!(wrap("  ", short).is_empty());
         let resolvers = usvg::Resolvers { font: &*FONTS, ..Default::default() };
         for name in ["WWWWWWWWWWWWWWWWWWWWWWWWWWWW", "MMMM MMMMMMMMMMMMMMMMMMMMMM", "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii", "夜の街の写真コレクション二〇二六"] {
-            for line in wrap(name, |t| text_width(t, &resolvers) <= CELL[0] - 10.) {
-                assert!(text_width(&line, &resolvers) <= CELL[0] - 10., "{line}");
+            for line in wrap(name, |t| text_width(t, FONT, &resolvers) <= CELL[0] - 10.) {
+                assert!(text_width(&line, FONT, &resolvers) <= CELL[0] - 10., "{line}");
             }
         }
         let svg = draw("<a> & \"b\"", None, &resolvers);
@@ -185,9 +276,48 @@ mod tests {
     }
 
     #[test]
-    fn second_column_starts_at_the_top() {
-        let rows = (0..).take_while(|&i| place(i, 1080.)[0] == place(0, 1080.)[0]).count();
-        assert!(place(rows - 1, 1080.)[1] + CELL[1] <= 1080. - 48.);
-        assert_eq!(place(rows, 1080.)[1], place(0, 1080.)[1]);
+    fn icons_stay_where_they_are_left() {
+        let desk = |name: &str, main| Desk { name: name.into(), size: [1920., 1080.], main };
+        let both = [desk("A", true), desk("B", false)];
+        let mut icons: Vec<Icon> = (0..10).map(|n| Icon { path: format!("/d/{n}.txt").into(), label: String::new(), image: Asset::rgba(1, 1, vec![0; 4]), spot: None }).collect();
+        let spots = |icons: &[Icon]| icons.iter().map(|i| i.spot.clone().unwrap()).collect::<Vec<_>>();
+        let at = |m: &str, c, r| (m.to_string(), [c, r]);
+        let mut left = Spots::new();
+        arrange(&mut icons, &left, &both);
+        let rows = grid(both[0].size)[1];
+        assert!(place([0, rows - 1])[1] + CELL[1] <= 1080. - 48.);
+        assert_eq!((&spots(&icons)[0], &spots(&icons)[rows as usize]), (&at("A", 0, 0), &at("A", 1, 0)), "in columns");
+
+        let before = spots(&icons);
+        let [x, y, ..] = place([5, 3]);
+        drop_at(&mut icons, 0, &both[1], [x + 30., y - 30.], &mut left);
+        assert_eq!(spots(&icons)[0], at("B", 5, 3), "to the closest cell, also of another monitor");
+        assert_eq!(spots(&icons)[1..], before[1..], "the others do not move");
+        let [x, y, ..] = place([0, 2]);
+        drop_at(&mut icons, 1, &both[0], [x, y], &mut left);
+        assert_eq!((&spots(&icons)[1], &spots(&icons)[2]), (&at("A", 0, 2), &at("A", 0, 1)), "they swap");
+        drop_at(&mut icons, 3, &both[0], [-500., 9000.], &mut left);
+        assert_eq!(spots(&icons)[3], at("A", 0, rows - 1), "never off the screen");
+
+        let after = spots(&icons);
+        let read: Spots = toml::from_str(&toml::to_string(&left).unwrap()).unwrap();
+        icons.iter_mut().for_each(|i| i.spot = None);
+        arrange(&mut icons, &read, &both);
+        assert_eq!(spots(&icons), after, "and they are still there next time");
+        arrange(&mut icons, &read, &both[..1]);
+        assert_eq!(spots(&icons)[0], at("A", 0, 0), "without its monitor it comes to the main one");
+        arrange(&mut icons, &read, &both);
+        assert_eq!(spots(&icons), after, "and it goes back");
+
+        let mut renamed: Vec<Icon> = icons.iter().map(|i| Icon { path: i.path.clone(), label: String::new(), image: Asset::rgba(1, 1, vec![0; 4]), spot: None }).collect();
+        let mut left = Spots::new();
+        assert!(!follow(&icons, &renamed, &mut left) && !follow(&icons, &renamed[1..], &mut left));
+        renamed[4].path = "/d/zz.txt".into();
+        assert!(follow(&icons, &renamed, &mut left));
+        arrange(&mut renamed, &left, &both);
+        assert_eq!(spots(&renamed)[4], after[4], "with another name it stays there");
+
+        arrange(&mut icons, &Spots::new(), &both[1..]);
+        assert!(icons.iter().all(|i| i.spot.is_none()));
     }
 }

@@ -9,7 +9,13 @@ The idea is to keep adding more without touching the code.
 **Decisions**
 - A `wlr-layer-shell` surface per monitor, without Plasma plugins. On the background layer, except on KDE: there it goes one
   above, because Plasma raises its desktop when clicked and would cover Vitral.
-- Vitral draws the icons of `~/Desktop`, because its surface covers the ones of Plasma.
+- Vitral draws the icons of `~/Desktop`, because its surface covers the ones of Plasma. Where each one was dragged to is in
+  `icons.toml`, next to the settings; without its monitor it waits on the main one.
+- On Plasma, the menu of an icon is Plasma's own: `menu.qml` asks its desktop module for it, over an invisible window, in a
+  program that ends with the menu and with what was chosen in it. That module is not a public interface: if it is missing or
+  fails, the menu is the one below.
+- Elsewhere the menu is a popup of the wallpaper, painted without the graphics card. While it is open it has the keyboard, which
+  is also what lets it use the clipboard. The trash is `gio`'s, and the windows of properties and “open with” are the desktop's.
 - Only the interactive areas and the icons receive the mouse; the rest goes to the desktop.
 - OpenGL ES with animations compressed in BC3 (`.tpz`), 30 fps by default.
 - It does not draw on covered monitors: on Plasma it asks about the windows, elsewhere it stops by itself.

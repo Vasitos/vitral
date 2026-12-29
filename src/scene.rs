@@ -170,6 +170,9 @@ enum LayerDef {
     Effect {
         file: String,
         area: Option<[f32; 4]>,
+        /// What the code gets from `picture(uv)` and `mask(uv)`.
+        picture: Option<String>,
+        mask: Option<String>,
         /// Values for the controls the file declares.
         #[serde(default)]
         settings: toml::Table,
@@ -529,7 +532,7 @@ pub trait Source {
     fn code(&mut self, name: &str) -> Result<String, String>;
 }
 
-struct Folder<'a>(&'a Path);
+pub struct Folder<'a>(pub &'a Path);
 
 impl Source for Folder<'_> {
     fn asset(&mut self, name: &str) -> Result<Asset, String> {
@@ -551,7 +554,7 @@ const MAX_VIDEOS: usize = 4;
 const MAX_TEXT: u64 = 1 << 20;
 
 fn check_memory(assets: &[Asset]) -> Result<(), String> {
-    let total: usize = assets.iter().map(|a| a.data.len()).sum();
+    let total: usize = assets.iter().map(Asset::bytes).sum();
     if total <= MAX_IMAGE_BYTES { Ok(()) } else { Err(tr!("the images of the wallpaper take more than {0} MB", MAX_IMAGE_BYTES >> 20)) }
 }
 
@@ -593,12 +596,16 @@ impl Scene {
     }
 
     pub fn load(dir: &Path) -> Result<Self, String> {
+        Self::load_from(dir, &mut Folder(dir))
+    }
+
+    pub fn load_from(dir: &Path, source: &mut dyn Source) -> Result<Self, String> {
         let file = manifest_file(dir);
         let mut table = read_manifest(dir)?;
         if bundled::marked(dir) {
             i18n::localize(&mut table);
         }
-        Self::build(table, dir, &mut Folder(dir)).map_err(|e| format!("{}: {e}", file.display()))
+        Self::build(table, dir, source).map_err(|e| format!("{}: {e}", file.display()))
     }
 
     pub fn build(table: toml::Table, dir: &Path, source: &mut dyn Source) -> Result<Self, String> {
@@ -654,7 +661,7 @@ impl Scene {
         }
         if let LayerDef::Effect { file, settings, .. } = &def {
             let code = source.code(file)?;
-            effects.push(Effect { values: values(file, &code, settings)?, name: file.clone(), source: code, since: 3600., touch: [0.; 2] });
+            effects.push(Effect { values: values(file, &code, settings)?, name: file.clone(), source: code, since: 3600., touch: [0.; 2], pictures: [None; 2] });
         }
         let mut tex = |name: String| -> Result<usize, String> {
             if let Some(&i) = seen.get(&name) {
@@ -670,8 +677,12 @@ impl Scene {
                 LayerDef::Image { file, area, add, base, strength, react, scroll, jump, pulse, float, tilt, spin, from_level } => {
                     Kind::Image { tex: tex(file)?, area: area.unwrap_or(full), add, base, gain: strength, react, run: scroll, jump, pulse, float, tilt, spin, from: from_level }
                 }
-                LayerDef::Effect { area, add, base, strength, react, event, from_level, .. } => {
-                    Kind::Effect { index: effects.len() - 1, area: area.unwrap_or(full), add, base, gain: strength, react, event, from: from_level }
+                LayerDef::Effect { area, add, base, strength, react, event, from_level, picture, mask, .. } => {
+                    let index = effects.len() - 1;
+                    for (to, name) in effects[index].pictures.iter_mut().zip([picture, mask]) {
+                        *to = name.map(&mut tex).transpose()?;
+                    }
+                    Kind::Effect { index, area: area.unwrap_or(full), add, base, gain: strength, react, event, from: from_level }
                 }
                 LayerDef::Text { text, clock, x, y, height, color, font, weight, outline, align, pulse, base, strength, react, from_level } => {
                     Kind::Text(Text { tex: 0, text, clock, shown: String::new(), pos: [x, y], size: height, color, font, weight, edge: outline, align, pulse, base, gain: strength, react, from: from_level })
@@ -1465,8 +1476,9 @@ mod tests {
         assert_eq!(out.len(), MAX_PARTICLES + MAX_COPIES + 1);
         let many = |n: usize| build(&"[[layer]]\ntype = \"light\"\ncenter = [0, 0]\nradius = [1, 1]\ncolor = [1, 1, 1]\n".repeat(n));
         assert!(many(MAX_LAYERS).is_ok() && many(MAX_LAYERS + 1).err().unwrap().contains("layers"));
-        let heavy = Asset { layers: 9, ..Asset::rgba(1, 1, vec![0; MAX_IMAGE_BYTES + 1]) };
-        assert!(check_memory(&[heavy]).is_err());
+        let sent = |w, h| Asset::rgba(w, h, Vec::new());
+        assert!(check_memory(&[sent(9000, 9000)]).is_ok());
+        assert!(check_memory(&[sent(9000, 9000), sent(2000, 2000)]).is_err(), "the ones already on the card count too");
     }
 
     #[test]

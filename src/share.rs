@@ -23,7 +23,7 @@ const MAX_FILES: usize = 5000;
 
 /// Visits every file a layer names.
 pub fn each_file(layer: &mut Table, f: &mut dyn FnMut(&mut String) -> Result<(), String>) -> Result<(), String> {
-    for key in ["file", "files", "folder", "start", "finish", "shadow", "dust", "cheer", "board"] {
+    for key in ["file", "files", "picture", "mask", "folder", "start", "finish", "shadow", "dust", "cheer", "board"] {
         match layer.get_mut(key) {
             Some(Value::String(s)) => f(s)?,
             Some(Value::Array(a)) => {

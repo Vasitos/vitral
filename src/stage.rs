@@ -110,7 +110,7 @@ impl Stage {
         if self.broken.get(id).is_some_and(|b| *b == when) {
             return if at.is_some() { Ok(()) } else { Err(tr!("the wallpaper “{0}” has an error", id)) };
         }
-        let loaded = Scene::load(&dir).and_then(|mut scene| Ok((scene.edited(&dir), gfx.load(&mut scene)?, scene)));
+        let loaded = gfx.open(&dir).map(|(scene, tex)| (scene.edited(&dir), tex, scene));
         let (edited, tex, scene) = match loaded {
             Ok(all) => all,
             Err(e) if at.is_some() => return self.fail(id, when, e).or(Ok(())),

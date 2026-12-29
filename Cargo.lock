@@ -3853,7 +3853,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vitral"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "cpal",
@@ -3881,11 +3881,12 @@ dependencies = [
  "wayland-protocols-plasma",
  "wayland-sys",
  "windows-sys 0.61.2",
+ "zbus",
 ]
 
 [[package]]
 name = "vitral-panel"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "eframe",
  "egui-phosphor",

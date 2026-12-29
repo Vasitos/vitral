@@ -164,7 +164,7 @@ if (-not (Get-Process vitral -ErrorAction SilentlyContinue)) { throw 'The wallpa
 Run msiexec "/x `"$msi`" /qn"
 if (Get-Process vitral -ErrorAction SilentlyContinue) { throw 'After removing the .msi, the wallpaper is still on' }
 if (Test-Path "$app/vitral.exe") { throw 'The .msi left the program behind' }
-if (-not (Test-Path "$env:APPDATA/vitral/wallpapers/lake")) { throw 'Uninstalling deleted the person''s wallpapers' }
+if (-not (Test-Path "$env:APPDATA/vitral/wallpapers/moonlit-pier")) { throw 'Uninstalling deleted the person''s wallpapers' }
 if (Test-Path "$app/portable") { throw 'The .msi installed the portable version' }
 
 # The .zip keeps everything in its own folder.
@@ -175,6 +175,6 @@ Copy-Item mesa/x64/opengl32.dll, mesa/x64/libgallium_wgl.dll $app
 Run "$app/vitral-panel.exe" '--background'
 Start-Sleep 4
 if (-not (Get-Process vitral -ErrorAction SilentlyContinue)) { throw 'The wallpaper of the .zip did not turn on' }
-if (-not (Test-Path "$app/portable/vitral/wallpapers/lake")) { throw 'The .zip did not keep the wallpapers in its folder' }
+if (-not (Test-Path "$app/portable/vitral/wallpapers/moonlit-pier")) { throw 'The .zip did not keep the wallpapers in its folder' }
 if (Test-Path "$env:APPDATA/vitral") { throw 'The .zip left files in the person''s folder' }
 Get-Process vitral | Stop-Process

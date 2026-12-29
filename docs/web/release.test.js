@@ -36,7 +36,10 @@ test('the page links to every file, and its wallpapers exist', () => {
   }
   for (const [id, w] of Object.entries(WALLPAPERS)) {
     readFileSync(new URL(`img/${id}.webp`, import.meta.url));
-    for (const l of w.layers) readFileSync(new URL(`../../${l.file}`, import.meta.url));
+    for (const l of w.layers) {
+      readFileSync(new URL(`../../${l.file}`, import.meta.url));
+      for (const p of l.pictures ?? []) readFileSync(new URL(p, import.meta.url));
+    }
   }
   for (const [, id] of page.matchAll(/data-(?:try|scene)="([^"]+)"/g)) assert.ok(WALLPAPERS[id], id);
 });

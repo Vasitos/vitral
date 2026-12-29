@@ -1,0 +1,18 @@
+name = "Lantern alley"
+size = [2560, 1440]
+
+[[layer]]
+name = "Living picture"
+type = "effect"
+file = "living.glsl"
+picture = "picture.png"
+mask = "mask.png"
+settings = { rays = 0.0 }
+
+[[layer]]
+name = "Rain"
+type = "effect"
+file = "rain.glsl"
+settings = { amount = 0.55, slant = 0.10, speed = 1.3 }
+strength = 0.0
+base = 0.55

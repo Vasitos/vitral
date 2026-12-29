@@ -11,7 +11,7 @@ pub const CHANGES: [(Change, &str, &str); 3] = [
 ];
 pub const EVERY: [(u32, &str); 7] = [(5, "5 minutes"), (15, "15 minutes"), (30, "30 minutes"), (60, "1 hour"), (180, "3 hours"), (360, "6 hours"), (1440, "1 day")];
 /// What the schedule starts with, if those wallpapers are still there.
-const START: [(&str, &str); 3] = [("07:00", "shrine"), ("13:00", "city"), ("20:00", "lake")];
+const START: [(&str, &str); 3] = [("07:00", "lost-falls"), ("13:00", "crimson-field"), ("20:00", "moonlit-pier")];
 
 type Wallpapers = [(String, String)];
 

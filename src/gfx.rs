@@ -3,10 +3,10 @@ use crate::{
     asset::{Asset, Pixels},
     audio::Snapshot,
     effect::{self, Effect},
-    scene::{Paint, Quad, Scene},
+    scene::{Folder, Paint, Quad, Scene, Source},
 };
 use glow::HasContext;
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, path::Path, sync::Arc};
 
 const BC3: u32 = 0x83F3; // COMPRESSED_RGBA_S3TC_DXT5_EXT
 
@@ -84,6 +84,7 @@ struct Program {
     /// What the engine gives every effect, in the order of `GIVEN`, and the effect's own controls. Asked only once: by
     /// name, on every frame, the driver has to look for them.
     given: [Option<glow::UniformLocation>; GIVEN.len()],
+    pictures: [Option<glow::UniformLocation>; 2],
     own: HashMap<String, glow::UniformLocation>,
 }
 
@@ -113,7 +114,8 @@ impl Program {
                     let given = GIVEN.map(|n| gl.get_uniform_location(id, effect::uniform(effect, n)));
                     let own = effect::params(effect).unwrap_or_default().into_iter();
                     let own = own.filter_map(|p| Some((gl.get_uniform_location(id, &p.name)?, p.name))).map(|(at, name)| (name, at)).collect();
-                    return Ok(Program { id, loc, given, own });
+                    let pictures = ["u_picture", "u_mask"].map(|n| gl.get_uniform_location(id, n));
+                    return Ok(Program { id, loc, given, pictures, own });
                 }
                 error = gl.get_program_info_log(id);
             }
@@ -141,6 +143,26 @@ pub struct Gfx {
     s3tc: bool,
     /// Where it is drawn before the screen, one per size.
     canvases: HashMap<[i32; 2], Canvas>,
+}
+
+/// Files that go to the card as soon as they are read.
+struct Straight<'a> {
+    folder: Folder<'a>,
+    gfx: &'a Gfx,
+    tex: Vec<glow::Texture>,
+}
+
+impl Source for Straight<'_> {
+    fn asset(&mut self, name: &str) -> Result<Asset, String> {
+        let mut a = self.folder.asset(name)?;
+        self.tex.push(self.gfx.upload(&a, false)?);
+        a.drop_data();
+        Ok(a)
+    }
+
+    fn code(&mut self, name: &str) -> Result<String, String> {
+        self.folder.code(name)
+    }
 }
 
 impl Gfx {
@@ -187,21 +209,41 @@ impl Gfx {
         });
     }
 
-    /// Uploads every image to the card and drops the copy in memory.
-    pub fn load(&mut self, scene: &mut Scene) -> Result<Vec<glow::Texture>, String> {
-        self.compile(&scene.effects)?;
-        let mut all = Vec::new();
-        for a in &mut scene.assets {
-            match self.upload(a, scene.sharp) {
-                Ok(tex) => all.push(tex),
-                Err(e) => {
-                    all.into_iter().for_each(|t| self.delete(t));
-                    return Err(e);
-                }
+    /// Reads a wallpaper, sending each image to the card before reading the next one: some have 150 MB of them.
+    pub fn open(&mut self, dir: &Path) -> Result<(Scene, Vec<glow::Texture>), String> {
+        let mut source = Straight { folder: Folder(dir), gfx: self, tex: Vec::new() };
+        let scene = Scene::load_from(dir, &mut source);
+        let tex = source.tex;
+        match scene {
+            Ok(mut scene) => self.load(&mut scene, tex).map(|tex| (scene, tex)),
+            Err(e) => {
+                tex.into_iter().for_each(|t| self.delete(t));
+                Err(e)
             }
+        }
+    }
+
+    /// Uploads the images that are not in `all` yet.
+    fn load(&mut self, scene: &mut Scene, mut all: Vec<glow::Texture>) -> Result<Vec<glow::Texture>, String> {
+        let mut result = self.compile(&scene.effects);
+        all.iter().filter(|_| scene.sharp).for_each(|t| self.enlarge(*t, true));
+        for a in scene.assets.iter_mut().skip(all.len()) {
+            result = result.and_then(|_| self.upload(a, scene.sharp)).map(|t| all.push(t));
             a.drop_data();
         }
+        if let Err(e) = result {
+            all.into_iter().for_each(|t| self.delete(t));
+            return Err(e);
+        }
         Ok(all)
+    }
+
+    /// `sharp`: when enlarged, pixels stay visible instead of being smoothed.
+    fn enlarge(&self, tex: glow::Texture, sharp: bool) {
+        unsafe {
+            self.gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(tex));
+            self.gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_MAG_FILTER, if sharp { glow::NEAREST } else { glow::LINEAR } as i32);
+        }
     }
 
     /// Uploads again what changed, like the time or a video.
@@ -236,7 +278,6 @@ impl Gfx {
         }
     }
 
-    /// `sharp`: when enlarged, pixels stay visible instead of being smoothed.
     pub fn upload(&self, a: &Asset, sharp: bool) -> Result<glow::Texture, String> {
         let gl = &self.gl;
         let (w, h, n) = (a.crop[2] as i32, a.crop[3] as i32, a.layers as i32);
@@ -271,12 +312,12 @@ impl Gfx {
             }
             for (k, v) in [
                 (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
-                (glow::TEXTURE_MAG_FILTER, if sharp { glow::NEAREST } else { glow::LINEAR }),
                 (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
                 (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
             ] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, k, v as i32);
             }
+            self.enlarge(tex, sharp);
             match gl.get_error() {
                 glow::NO_ERROR => Ok(tex),
                 e => Err(format!("the graphics card rejected an image (error {e:#x})")),
@@ -390,6 +431,12 @@ impl Gfx {
                     ];
                     program.given.iter().zip(given).for_each(|(at, v)| set(at.as_ref(), v));
                     e.values.iter().for_each(|(name, v)| set(program.own.get(name), v));
+                    for (unit, at) in program.pictures.iter().enumerate().filter(|(_, at)| at.is_some()) {
+                        gl.active_texture(glow::TEXTURE0 + unit as u32);
+                        gl.bind_texture(glow::TEXTURE_2D_ARRAY, e.pictures[unit].map(|i| tex[i]));
+                        gl.uniform_1_i32(at.as_ref(), unit as i32);
+                        gl.active_texture(glow::TEXTURE0);
+                    }
                 }
                 let [_, rect, rot, mirror, at, color, add] = &program.loc;
                 gl.uniform_4_f32(rect.as_ref(), q.center[0], q.center[1], q.half[0], q.half[1]);
@@ -408,7 +455,7 @@ impl Gfx {
         &mut self, mut scene: Scene, audio: impl Fn(f64) -> Snapshot, secs: f32, click: Option<([f32; 2], f32)>, all: bool,
         mut save: impl FnMut(i32, i32, Vec<u8>) -> Result<(), String>,
     ) -> Result<(), String> {
-        let mut tex = self.load(&mut scene)?;
+        let mut tex = self.load(&mut scene, Vec::new())?;
         scene.patient = true;
         let [w, h] = scene.size;
         let step = 1. / 30.;

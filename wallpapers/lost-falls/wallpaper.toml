@@ -1,0 +1,42 @@
+name = "Lost falls"
+size = [2560, 1440]
+
+[[layer]]
+name = "Living picture"
+type = "effect"
+file = "living.glsl"
+picture = "picture.png"
+mask = "mask.png"
+settings = { lights = 0.4, rays = 0.5, sun_x = 0.9, sun_y = 0.08 }
+
+[[layer]]
+name = "Golden dust"
+type = "particles"
+files = ["glow.svg"]
+origin = [1280, 900]
+spread = [2500, 900]
+per_second = 10
+always = true
+life = 8
+speed = 30
+angle = 60
+fan = 300
+sway = 40
+size = [8, 22]
+colors = [[1.0, 0.92, 0.6], [0.8, 1.0, 0.7]]
+
+[[layer]]
+name = "Leaves"
+type = "particles"
+files = ["petal1.svg"]
+origin = [1280, -40]
+spread = [2700, 40]
+per_second = 1.5
+always = true
+life = 16
+speed = 110
+angle = 250
+fan = 40
+sway = 90
+size = [18, 32]
+colors = [[1.0, 0.75, 0.2], [0.7, 0.8, 0.3]]

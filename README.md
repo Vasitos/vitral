@@ -12,7 +12,7 @@ For Linux with Wayland and for Windows. Written in Rust to use very little.
 [![Download](https://img.shields.io/github/v/release/Vasitos/vitral?label=download&color=6c63ff)](https://github.com/Vasitos/vitral/releases/latest)
 [![Tests](https://github.com/Vasitos/vitral/actions/workflows/vitral.yml/badge.svg)](https://github.com/Vasitos/vitral/actions/workflows/vitral.yml)
 
-<img src="docs/gif/lake.gif" width="820" alt="A green and blue aurora moves over a lake with mountains and pine trees">
+<img src="docs/gif/moonlit-pier.gif" width="820" alt="Someone in a red cloak looks at the full moon from a pier, while petals fall on the lake">
 
 </div>
 
@@ -20,13 +20,16 @@ For Linux with Wayland and for Windows. Written in Rust to use very little.
 
 | | |
 |---|---|
-| <img src="docs/gif/comet.gif" alt="A blue horse with stars gallops through a racecourse at night"><br>**Comet, night race.** Trots in silence, gallops with the music and jumps when clicked. | <img src="docs/gif/cyberpunk.gif" alt="A neon sun with the time above it and bars that move with the music"><br>**Cyberpunk night.** The time, the date and bars that follow the music. |
-| <img src="docs/gif/city.gif" alt="Buildings with colored windows in the rain"><br>**City in the rain.** The windows rise like an equalizer. Click the sky for lightning. | <img src="docs/gif/shrine.gif" alt="A red torii in front of the moon, with petals and lanterns on the water"><br>**Shrine of petals.** The lanterns follow the music. Click the torii for a shower of petals. |
-| <img src="docs/gif/jellyfish.gif" alt="Jellyfish glowing at the bottom of the sea"><br>**Jellyfish.** Each one lights up with a part of the music. Click the water to light them all. | <img src="docs/gif/black-hole.gif" alt="A black hole with its disk of light spinning"><br>**Black hole.** The disk glows with the bass. Click the center for a flash. |
-| <img src="docs/gif/koi.gif" alt="Koi fish swim between lily pads"><br>**Koi pond.** The light in the water moves with the bass. Click to feed them. | <img src="docs/gif/valley.gif" alt="A valley with pine trees and a cabin goes through a whole day"><br>**Valley of the hours.** It has the light of your own time of day, with birds in the morning and fireflies at night. |
-| <img src="docs/gif/window.gif" alt="A cat sleeps by a window on a rainy night"><br>**Rainy window.** A lamp, a hot drink and a sleeping cat. Click the cat to wake it up. | <img src="docs/gif/tide.gif" alt="The sun sets over the sea"><br>**Evening tide.** The waves grow with the music. Click the sea and a dolphin jumps. |
+| <img src="docs/gif/crimson-field.gif" alt="A swordsman in a red field, in front of a torii and a huge setting sun"><br>**Crimson field.** Wind in the grass, embers and maple leaves at sunset. | <img src="docs/gif/giants-shore.gif" alt="An astronaut sits by a lake on another world, under a giant planet"><br>**Giant's shore.** Stardust, clouds that drift and water that swells. |
+| <img src="docs/gif/lantern-alley.gif" alt="Someone with an umbrella in a wet alley full of paper lanterns"><br>**Lantern alley.** The rain falls, and the lanterns light up with the bass. | <img src="docs/gif/lost-falls.gif" alt="An old temple between waterfalls, and a boat on a green lake"><br>**Lost falls.** The water never stops falling, under the rays of the sun. |
+| <img src="docs/gif/rainy-attic.gif" alt="A cat looks at the city from a desk by a round window, on a rainy night"><br>**Rainy attic.** Drops slide down the window, over the lights of the city. | <img src="docs/gif/moonlit-pier.gif" alt="Someone in a red cloak at the end of a pier, under a full moon and a cherry tree"><br>**Moonlit pier.** Petals, fireflies and the moon on the water. |
 
-And at the top, **Aurora lake**: the aurora grows with the music. Click the sky for shooting stars and the water for ripples.
+In all of them the picture has depth: it moves with the mouse. More wallpapers, some of which answer your clicks, are in the
+**Gallery** of the panel.
+
+The six pictures were made with an image generator (Juggernaut XL v9). The movement is Vitral's own: an effect with a mask that
+says what is water, sky, leaves or light. With a mask of its own, any picture of yours can
+move the same way.
 
 ## Install
 
@@ -148,8 +151,9 @@ vec4 effect(vec2 uv) {   // uv goes from 0 to 1; returns color and opacity
 ```
 
 Each `uniform` with that comment (minimum..maximum = value and name) becomes a control in the editor. These are already there:
-`time`, `size`, `bass`, `mids`, `treble`, `volume`, `beat`, `bands[16]`, `since` (seconds since the last signal), `touch` (where it was clicked), `mouse` and `hour`. An effect
-cannot read files or run programs, but a badly made one can load the graphics card: use only pieces from people you trust.
+`time`, `size`, `bass`, `mids`, `treble`, `volume`, `beat`, `bands[16]`, `since` (seconds since the last signal), `touch` (where it was clicked), `mouse` and `hour`.
+With the images of the layer, also `picture(uv)` and `mask(uv)`. An effect cannot read files or run programs, but a badly made one
+can load the graphics card: use only pieces from people you trust.
 
 ## Use it from the terminal
 
@@ -167,30 +171,33 @@ The settings are in `~/.config/vitral/config.toml` (on Windows, `%APPDATA%\vitra
 | Setting | Default | What it does |
 |---|---|---|
 | `language` | `""` | `en`, `es`, `pt`, `fr` or `de`; empty is the one of the system |
-| `wallpaper` | `"lake"` | Name of the wallpaper's folder |
+| `wallpaper` | `"moonlit-pier"` | Name of the wallpaper's folder |
 | `fps` | `30` | Frames per second at most, from 5 to 60 |
 | `detail` | `100` | How many pixels are drawn, in percent of each side of the screen, from 25 to 100 |
 | `updates` | `true` | Whether the panel asks GitHub for new versions, once a day |
 | `tray` | `true` | An icon next to the clock while the wallpaper is on |
 | `brightness` | `1.0` | From 0.2 to 1.0 |
-| `pause_in_games` | `true` | Pauses with something fullscreen (on Linux, in Plasma and GNOME) |
+| `pause_in_games` | `true` | Pauses on every monitor with a fullscreen game (on Linux, in Plasma and GNOME). An editor or a video only stops the monitor it covers |
 | `pause_on_load` | `true` | Pauses when the computer is busy and comes back by itself when it is not |
 | `cpu_limit`, `gpu_limit` | `85` | The percentage at which it pauses, from 20 to 100 |
 | `music`, `clicks`, `icons` | `true` | React to the music, to clicks, and show the icons (this one only on Linux) |
 | `change` | `"never"` | `"turns"` changes every `change_every` minutes, and `"schedule"` by the time of day |
 | `playlist` | `[]` | The ones that take turns; empty is all of them |
-| `schedule` | `[]` | For example `[{ from = "07:00", wallpaper = "lake" }]` |
-| `monitor_wallpapers` | `{}` | For example `{ DP-3 = "comet" }`; the rest show `wallpaper` |
+| `schedule` | `[]` | For example `[{ from = "07:00", wallpaper = "moonlit-pier" }]` |
+| `monitor_wallpapers` | `{}` | For example `{ DP-3 = "rainy-attic" }`; the rest show `wallpaper` |
 | `disabled_monitors` | `[]` | For example `["DP-3"]`, or `["DISPLAY2"]` on Windows |
 
-On Linux the icons come from `~/Desktop`, on the monitor at position 0,0; double click to open. On Windows they are still
-shown by Windows, and a click on an icon also reaches the wallpaper.
+On Linux the icons come from `~/Desktop`; double click to open, and drag to move them, also to another monitor. The right
+button opens the menu of the icon: on Plasma, its own; elsewhere, one to open, cut, copy, rename, move to the trash or see the
+properties. New ones appear on the monitor at position 0,0. On Windows they are still shown by Windows, and a click on an icon
+also reaches the wallpaper.
 
 Graphics usage is measured on NVIDIA, and on Linux also on AMD.
 
 With `pause_on_load`, Vitral measures every 2 seconds. It pauses after 2 high readings in a row and comes back after 3 that are
 10 points below the limit, so it does not flicker. While paused it neither draws nor listens to the music. A click on the
-wallpaper wakes it for 30 seconds, unless something is fullscreen.
+wallpaper wakes it for 30 seconds, unless there is a game. Something fullscreen counts as a game if Steam, gamescope or Wine
+opened it, or if the graphics card is above 40 %.
 
 ## The format inside
 
@@ -228,7 +235,7 @@ state = [
 | `type` | What it does | Fields |
 |---|---|---|
 | `image` | Image or animation | `file`, `area`, `add` (as light), `base`, `strength`, `react`, `scroll` (pixels per second, repeats endlessly), `jump` and `pulse` (on every beat), `float` (pixels and seconds), `tilt`, `spin` (degrees per second), `from_level` |
-| `effect` | GLSL code | `file`, `area`, `settings` (a value for each `uniform`), `add`, `base`, `strength`, `react`, `event`, `from_level` |
+| `effect` | GLSL code | `file`, `picture` and `mask` (images the code reads with `picture(uv)` and `mask(uv)`), `area`, `settings` (a value for each `uniform`), `add`, `base`, `strength`, `react`, `event`, `from_level` |
 | `text` | Text, date or time | `text`, `clock` (`text` is a `strftime` format), `x`, `y`, `height`, `align`, `color`, `font`, `weight`, `outline`, `pulse`, `base`, `strength`, `react`, `from_level` |
 | `light` | Glow | `center`, `radius`, `color`, `base`, `strength`, `react`, `from_level` |
 | `character` | Animations for each state | `x`, `y`, `width`, `zone`, `bounce`, `sway`, `emits`, `level_down_every`, `wobble`, `state` |
@@ -251,7 +258,7 @@ saves them in the new one.
 
 ## Development
 
-To build and install from the source code on Linux (it needs Rust; the `comet` wallpaper is drawn with `python3`):
+To build and install from the source code on Linux (it needs Rust):
 
 ```bash
 git clone https://github.com/Vasitos/vitral && cd vitral && ./install.sh

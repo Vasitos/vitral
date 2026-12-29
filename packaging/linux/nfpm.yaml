@@ -1,5 +1,5 @@
-# The .deb, .rpm and Arch packages, from one description. Needs VERSION and what `cargo build --release` and
-# `wallpapers/comet/draw.py` leave behind.  nfpm package -f packaging/linux/nfpm.yaml -p deb|rpm|archlinux -t <file>
+# The .deb, .rpm and Arch packages, from one description. Needs VERSION and what `cargo build --release`
+# leaves behind.  nfpm package -f packaging/linux/nfpm.yaml -p deb|rpm|archlinux -t <file>
 name: vitral
 arch: amd64
 version: ${VERSION}

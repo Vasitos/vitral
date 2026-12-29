@@ -22,7 +22,6 @@ MemoryHigh=384M
 MemoryMax=512M
 TasksMax=64
 Nice=10
-OOMScoreAdjust=500
 
 [Install]
 WantedBy=graphical-session.target

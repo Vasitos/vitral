@@ -2,6 +2,7 @@
 //! Plasma tells it itself; on GNOME, the extension leaves the list in a file.
 //! KWin keeps asking for frames even if the wallpaper is covered; other compositors stop.
 use super::{Files, window::App};
+use crate::load::Fullscreen;
 use smithay_client_toolkit::dispatch2::Dispatch2;
 use std::collections::{HashMap, HashSet};
 use wayland_client::{Connection, Proxy, QueueHandle, globals::GlobalList};
@@ -32,6 +33,8 @@ struct Win {
     area: [i32; 4],
     /// Empty: it is on every virtual desktop.
     desktops: HashSet<String>,
+    /// Its program is known to be a game.
+    game: bool,
     /// Only for the window of the panel, to bring it to the front.
     panel: Option<OrgKdePlasmaWindow>,
 }
@@ -76,9 +79,9 @@ impl Windows {
         panel.inspect(|w| w.set_state(ACTIVE | MINIMIZED, ACTIVE)).is_some()
     }
 
-    /// There is a fullscreen game or video on some monitor.
-    pub fn fullscreen(&self) -> bool {
-        self.list.values().any(|w| self.here(w) && w.flags & FULLSCREEN != 0)
+    pub fn fullscreen(&self) -> Fullscreen {
+        let all = self.list.values().filter(|w| self.here(w) && w.flags & FULLSCREEN != 0);
+        all.map(|w| if w.game { Fullscreen::Game } else { Fullscreen::Something }).max().unwrap_or(Fullscreen::Nothing)
     }
 
     pub fn covers(&self, [sx, sy, sw, sh]: [i32; 4]) -> bool {
@@ -90,6 +93,11 @@ impl Windows {
         };
         sw * sh > 0 && self.list.values().any(covers)
     }
+}
+
+/// How Steam, gamescope and Wine name the windows of their games.
+fn is_game(app: &str) -> bool {
+    app.starts_with("steam_app_") || app == "gamescope" || app.ends_with(".exe")
 }
 
 /// Without these protocols (outside Plasma) it simply does nothing.
@@ -125,7 +133,10 @@ impl Dispatch2<OrgKdePlasmaWindow, App> for Watch {
         match e {
             window::Event::StateChanged { flags } => win.flags = flags,
             window::Event::Geometry { x, y, width, height } => win.area = [x, y, width as i32, height as i32],
-            window::Event::AppIdChanged { app_id } => win.panel = (app_id == "vitral").then(|| w.clone()),
+            window::Event::AppIdChanged { app_id } => {
+                win.game = is_game(&app_id);
+                win.panel = (app_id == "vitral").then(|| w.clone());
+            }
             window::Event::VirtualDesktopEntered { id } => drop(win.desktops.insert(id)),
             window::Event::VirtualDesktopLeft { is } => drop(win.desktops.remove(&is)),
             _ => return,
@@ -167,9 +178,11 @@ mod tests {
         let one = |w: Win| Windows { list: [(0, w)].into(), ..Default::default() };
         assert!(one(maximized()).covers(left));
         assert!(!one(maximized()).covers(right));
-        assert!(!one(maximized()).fullscreen());
-        assert!(one(Win { flags: FULLSCREEN, ..maximized() }).fullscreen());
-        assert!(!one(Win { flags: FULLSCREEN | MINIMIZED, ..maximized() }).fullscreen());
+        assert_eq!(one(maximized()).fullscreen(), Fullscreen::Nothing);
+        assert_eq!(one(Win { flags: FULLSCREEN, ..maximized() }).fullscreen(), Fullscreen::Something);
+        assert_eq!(one(Win { flags: FULLSCREEN, game: true, ..maximized() }).fullscreen(), Fullscreen::Game);
+        assert_eq!(one(Win { flags: FULLSCREEN | MINIMIZED, game: true, ..maximized() }).fullscreen(), Fullscreen::Nothing);
+        assert_eq!(["steam_app_570", "gamescope", "Game.exe", "orca-ide", "firefox", "steam"].map(is_game), [true, true, true, false, false, false]);
         assert!(!one(Win { flags: MINIMIZED, ..maximized() }).covers(left));
         assert!(!one(Win { flags: SKIP_TASKBAR, ..maximized() }).covers(left));
         assert!(!one(Win { area: [0, 0, 960, 1032], ..Default::default() }).covers(left));
@@ -184,8 +197,8 @@ mod tests {
 
         let mut gnome = Windows::default();
         assert!(gnome.read("0 32 1920 1048 0\n1920 0 1920 1080 1\nnonsense\n"));
-        assert!(gnome.covers(left) && gnome.covers(right) && gnome.fullscreen());
+        assert!(gnome.covers(left) && gnome.covers(right) && gnome.fullscreen() == Fullscreen::Something);
         assert!(!gnome.read("0 32 1920 1048 0\n1920 0 1920 1080 1\n"));
-        assert!(gnome.read("") && !gnome.covers(left) && !gnome.fullscreen());
+        assert!(gnome.read("") && !gnome.covers(left) && gnome.fullscreen() == Fullscreen::Nothing);
     }
 }

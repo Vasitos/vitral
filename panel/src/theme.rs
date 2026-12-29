@@ -1,7 +1,8 @@
 //! Look: takes Plasma's colors and font, and defines our own controls.
 use crate::platform::{Desktop, Os};
 use eframe::egui::{self, Color32, CornerRadius, CursorIcon, FontData, FontDefinitions, FontFamily, FontId, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, Role, pos2, vec2};
-use std::{env, fs, path::PathBuf, sync::Arc};
+use std::{env, sync::Arc};
+use vitral::kde::Kde;
 
 #[derive(Clone, Copy)]
 pub struct Theme {
@@ -37,34 +38,16 @@ fn readable(c: Color32, text: Color32, behind: Color32) -> Color32 {
     (0..=10).map(|i| mix(c, text, i as f32 / 10.)).find(|m| contrast(*m, behind) >= 4.5).unwrap_or(text)
 }
 
-struct Kde(String);
-
-impl Kde {
-    fn get(&self, section: &str, key: &str) -> Option<&str> {
-        let mut lines = self.0.lines().skip_while(|l| *l != format!("[{section}]")).skip(1).take_while(|l| !l.starts_with('['));
-        lines.find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
-    }
-
-    fn color(&self, section: &str, key: &str, default: u32) -> Color32 {
-        let read = |s: &str| {
-            if let Some(hex) = s.strip_prefix('#') {
-                return u32::from_str_radix(hex.get(hex.len().checked_sub(6)?..)?, 16).ok();
-            }
-            let v: Vec<u32> = s.split(',').take(3).map(|n| n.trim().parse::<u8>().map(u32::from)).collect::<Result<_, _>>().ok()?;
-            (v.len() == 3).then(|| v[0] << 16 | v[1] << 8 | v[2])
-        };
-        let n = self.get(&format!("Colors:{section}"), key).and_then(read).unwrap_or(default);
-        Color32::from_rgb((n >> 16) as u8, (n >> 8) as u8, n as u8)
-    }
-}
-
 pub fn apply(ctx: &egui::Context) -> Theme {
-    let home = env::var_os("XDG_CONFIG_HOME").map_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".config"), PathBuf::from);
-    let kde = Kde(fs::read_to_string(home.join("kdeglobals")).unwrap_or_default());
-    let toolbar = kde.color("Window", "BackgroundNormal", 0x1d1d23);
-    let background = kde.color("View", "BackgroundNormal", 0x131318);
-    let text = kde.color("View", "ForegroundNormal", 0xe4e1e9);
-    let accent = kde.color("Selection", "BackgroundNormal", 0xbabffc);
+    let kde = Kde::read();
+    let color = |section, key, default| {
+        let [_, r, g, b] = kde.color(section, key, default).to_be_bytes();
+        Color32::from_rgb(r, g, b)
+    };
+    let toolbar = color("Window", "BackgroundNormal", 0x1d1d23);
+    let background = color("View", "BackgroundNormal", 0x131318);
+    let text = color("View", "ForegroundNormal", 0xe4e1e9);
+    let accent = color("Selection", "BackgroundNormal", 0xbabffc);
     let t = Theme {
         toolbar,
         background,
@@ -75,8 +58,8 @@ pub fn apply(ctx: &egui::Context) -> Theme {
         accent,
         // The hardest case: over the chosen option, tinted with the accent.
         accent_text: readable(accent, text, mix(toolbar, accent, 0.18)),
-        on_accent: kde.color("Selection", "ForegroundNormal", 0x252b61),
-        error: kde.color("View", "ForegroundNegative", 0xffb4ab),
+        on_accent: color("Selection", "ForegroundNormal", 0x252b61),
+        error: color("View", "ForegroundNegative", 0xffb4ab),
     };
     load_fonts(ctx, &env::var("VITRAL_FONT").ok().or(kde.get("General", "font").and_then(|f| f.split(',').next()).map(Into::into)).unwrap_or("sans-serif".to_string()));
 
@@ -325,15 +308,5 @@ mod tests {
         let fixed = readable(blue, dark, light);
         assert!(contrast(blue, light) < 4.5 && contrast(fixed, light) >= 4.5 && fixed != dark);
         assert!((contrast(Color32::WHITE, Color32::BLACK) - 21.).abs() < 0.1);
-    }
-
-    #[test]
-    fn reads_plasma_colors() {
-        let kde = Kde("[Colors:View]\nBackgroundNormal=#131318\nForegroundNormal=228,225,233\nX=broken\n[General]\nfont=Noto Sans,11".into());
-        assert_eq!(kde.color("View", "BackgroundNormal", 0), Color32::from_rgb(0x13, 0x13, 0x18));
-        assert_eq!(kde.color("View", "ForegroundNormal", 0), Color32::from_rgb(228, 225, 233));
-        assert_eq!(kde.color("View", "X", 0xff0000), Color32::RED);
-        assert_eq!(kde.color("Window", "BackgroundNormal", 0xff0000), Color32::RED);
-        assert_eq!(kde.get("General", "font"), Some("Noto Sans,11"));
     }
 }

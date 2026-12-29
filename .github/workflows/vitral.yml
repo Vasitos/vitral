@@ -48,7 +48,6 @@ jobs:
       - run: cargo build --release --locked --workspace
       - name: Package
         run: |
-          python3 wallpapers/comet/draw.py "$PWD/target/release/vitral"
           mkdir -p Vitral/programs Vitral/panel
           cp target/release/vitral target/release/vitral-panel Vitral/programs/
           cp panel/vitral.svg panel/vitral.xml panel/vitral.desktop Vitral/panel/
@@ -86,7 +85,6 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          python wallpapers/comet/draw.py "$PWD/target/release/vitral.exe"
           mkdir Vitral
           cp target/release/vitral.exe target/release/vitral-panel.exe panel/vitral.ico Vitral/
           cp -r wallpapers pieces LICENSE Vitral/

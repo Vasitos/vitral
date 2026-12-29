@@ -1,0 +1,42 @@
+name = "Moonlit pier"
+size = [2560, 1440]
+
+[[layer]]
+name = "Living picture"
+type = "effect"
+file = "living.glsl"
+picture = "picture.png"
+mask = "mask.png"
+settings = { rays = 0.12, sun_x = 0.515, sun_y = 0.11 }
+
+[[layer]]
+name = "Fireflies"
+type = "particles"
+files = ["glow.svg"]
+origin = [1280, 1100]
+spread = [2400, 500]
+per_second = 6
+always = true
+life = 7
+speed = 30
+angle = 90
+fan = 300
+sway = 50
+size = [14, 36]
+colors = [[1.0, 0.92, 0.45], [0.8, 1.0, 0.5]]
+
+[[layer]]
+name = "Petals"
+type = "particles"
+files = ["petal1.svg", "petal2.svg"]
+origin = [1400, -40]
+spread = [2900, 40]
+per_second = 6
+always = true
+life = 16
+speed = 120
+angle = 255
+fan = 30
+sway = 90
+size = [18, 40]
+colors = [[1.0, 0.72, 0.82], [1.0, 0.85, 0.9]]

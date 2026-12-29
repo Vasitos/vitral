@@ -34,6 +34,17 @@ const NEWER: [(&str, &str); 3] = [
     ("hour", "uniform float hour; // the local time, from 0 to 24\n"),
 ];
 
+/// The image of the layer, and the one that tells its parts apart. Only for the code that asks for them.
+const PICTURES: [(&str, &str); 2] = [
+    ("picture", "uniform highp sampler2DArray u_picture;\nvec4 picture(vec2 uv) { return texture(u_picture, vec3(uv, 0.0)); }\n"),
+    ("mask", "uniform highp sampler2DArray u_mask;\nvec4 mask(vec2 uv) { return texture(u_mask, vec3(uv, 0.0)); }\n"),
+];
+
+/// Whether this code uses that image, and it is not a function of its own.
+fn asks_for(source: &str, name: &str) -> bool {
+    source.contains(&format!("{name}(")) && !source.contains(&format!(" {name}(vec2")) && !source.contains(&format!(" {name}(float"))
+}
+
 /// To start a new one from the editor.
 pub const TEMPLATE: &str = "// My effect. Changes show up right away.
 // Every “uniform” with its comment appears as a control in the editor.
@@ -72,6 +83,8 @@ pub struct Effect {
     pub since: f32,
     /// Where on the wallpaper its event was clicked.
     pub touch: [f32; 2],
+    /// Its image and its mask, in `Scene::assets`.
+    pub pictures: [Option<usize>; 2],
 }
 
 /// Until 0.1.0 the code of an effect was written in Spanish. Those keep working.
@@ -100,6 +113,9 @@ pub fn shader(source: &str, version: &str) -> String {
     let own = params(source).unwrap_or_default();
     for (_, line) in NEWER.iter().filter(|(name, _)| own.iter().all(|p| p.name != *name)) {
         head = head.replace("#line 1", &format!("{line}#line 1"));
+    }
+    for (_, code) in PICTURES.iter().filter(|(name, _)| asks_for(source, name)) {
+        head = head.replace("#line 1", &format!("{code}#line 1"));
     }
     format!("#version {version}{head}{source}{tail}")
 }
@@ -173,6 +189,13 @@ mod tests {
     fn own_controls_win_over_newer_names() {
         let code = shader("uniform float hour; // 0..24 = 9 Hour\nvec4 effect(vec2 uv) { return vec4(hour); }", "300 es");
         assert!(code.matches("uniform float hour;").count() == 1 && code.contains("uniform vec2 mouse;"), "{code}");
+    }
+
+    #[test]
+    fn pictures_only_for_who_asks() {
+        let code = shader("vec4 effect(vec2 uv) { return picture(uv); }", "300 es");
+        assert!(code.contains("u_picture;") && !code.contains("u_mask;"), "{code}");
+        assert!(!shader("float mask(vec2 p) { return p.x; }\nvec4 effect(vec2 uv) { return vec4(mask(uv)); }", "300 es").contains("u_mask;"));
     }
 
     #[test]

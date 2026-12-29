@@ -2,8 +2,5 @@
 # Your own wallpapers that cannot be published, for example with art from a game.
 /private/
 /propios/
-# Drawn by draw.py when building.
-/wallpapers/comet/*.svg
-/wallpapers/comet/*.tpz
 # Written by packaging/stores.sh.
 /stores/

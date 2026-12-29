@@ -1,7 +1,7 @@
 //! The wallpaper on Windows: one window per monitor behind the desktop icons, with OpenGL 3.3.
 use crate::{
     audio::Attention,
-    load::{Guard, Meter, Reason},
+    load::{Fullscreen, Guard, Meter, Reason},
     config::{Status, Config, config_file},
     gfx::Gfx,
     scene::{Action, stamp},
@@ -180,6 +180,16 @@ fn kind(w: HWND) -> String {
 
 fn is_desktop(w: HWND) -> bool {
     ["Progman", "WorkerW"].contains(&kind(w).as_str())
+}
+
+fn fullscreen() -> Fullscreen {
+    let mut state = 0;
+    unsafe { SHQueryUserNotificationState(&mut state) };
+    match state {
+        QUNS_RUNNING_D3D_FULL_SCREEN => Fullscreen::Game,
+        QUNS_BUSY | QUNS_PRESENTATION_MODE => Fullscreen::Something,
+        _ => Fullscreen::Nothing,
+    }
 }
 
 /// Windows in view, without the desktop, the panels or the invisible layers some programs add.
@@ -387,15 +397,14 @@ pub fn run(config: Config) -> Res<()> {
             if measure.elapsed() >= Duration::from_secs(2) {
                 measure = Instant::now();
                 load = meter.sample();
-                app.guard.step(load.0, load.1, &app.config);
+                app.guard.step(load.0, load.1, fullscreen(), &app.config);
             }
             app.covered();
-            let pause = match app.guard.reason {
-                _ if !app.paused => None,
-                Some(Reason::Cpu) => Some("cpu".into()),
-                Some(Reason::Gpu) => Some("gpu".into()),
-                None => Some("game".into()),
-            };
+            let pause = app.guard.reason().filter(|_| app.paused).map(|r| match r {
+                Reason::Cpu => "cpu".into(),
+                Reason::Gpu => "gpu".into(),
+                Reason::Game => "game".into(),
+            });
             let round = |v: Option<f32>| v.map(|v| v.round() as u32);
             Status { cpu: round(load.0), gpu: round(load.1), pause, pid: std::process::id() }.save();
         }
@@ -437,9 +446,6 @@ impl App {
         if (self.config.tray, &self.config.language) != (old.tray, &old.language) {
             self.show_tray();
         }
-        if !self.config.pause_on_load {
-            self.guard = Guard::default();
-        }
         self.sync(true)
     }
 
@@ -463,10 +469,8 @@ impl App {
 
     /// Stills covered monitors and wakes the uncovered ones.
     fn covered(&mut self) {
-        let mut state = 0;
-        unsafe { SHQueryUserNotificationState(&mut state) };
-        let game = self.config.pause_in_games && [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&state);
-        self.paused = game || (self.guard.reason.is_some() && Instant::now() >= self.awake);
+        let reason = self.guard.reason();
+        self.paused = reason == Some(Reason::Game) || (reason.is_some() && Instant::now() >= self.awake);
         let windows = open_windows();
         for s in &mut self.screens {
             s.covered = self.paused || windows.iter().any(|w| covers(w, &s.area));

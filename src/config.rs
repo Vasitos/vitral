@@ -82,7 +82,7 @@ impl Default for Config {
         Config {
             language: String::new(),
             // One that needs nothing extra: it is the first thing anyone installing Vitral sees.
-            wallpaper: "lake".into(),
+            wallpaper: "moonlit-pier".into(),
             icons: true,
             fps: 30,
             detail: 100,
@@ -302,7 +302,7 @@ mod tests {
         let slot = |from: &str, wallpaper: &str| Slot { from: from.into(), wallpaper: wallpaper.into() };
         let mut c = Config { schedule: vec![slot("20:00", "night"), slot("07:30", "day")], monitor_wallpapers: [("B".into(), "own".into())].into(), ..Default::default() };
         let pick = |c: &Config, m: &str, clock: &str, since| c.pick(m, minutes(clock).unwrap(), since, || vec!["x".into(), "y".into()]);
-        assert_eq!(pick(&c, "A", "12:00", 0), "lake");
+        assert_eq!(pick(&c, "A", "12:00", 0), "moonlit-pier");
         c.change = Change::Schedule;
         for (time, id) in [("00:00", "night"), ("07:29", "night"), ("07:30", "day"), ("19:59", "day"), ("20:00", "night"), ("23:59", "night")] {
             assert_eq!(pick(&c, "A", time, 0), id, "{time}");

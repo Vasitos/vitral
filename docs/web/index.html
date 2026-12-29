@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vitral: live wallpapers for Windows and Linux</title>
-<meta name="description" content="Free, open source animated wallpapers for Windows 10, 11 and Linux on Wayland. They follow your music, answer your clicks and pause while you play.">
-<meta name="theme-color" content="#071a26">
+<meta name="description" content="Free, open source animated wallpapers for Windows 10, 11 and Linux on Wayland. They follow your music and your mouse, and pause while you play.">
+<meta name="theme-color" content="#101a2e">
 <link rel="canonical" href="https://vasitos.github.io/vitral/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Vitral: live wallpapers for Windows and Linux">
-<meta property="og:description" content="They follow your music, answer your clicks and pause while you play. Free and open source.">
+<meta property="og:description" content="They follow your music and your mouse, and pause while you play. Free and open source.">
 <meta property="og:url" content="https://vasitos.github.io/vitral/">
 <meta property="og:image" content="https://vasitos.github.io/vitral/img/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="An aurora over a lake, with the words: Live wallpapers for Windows and Linux">
+<meta property="og:image:alt" content="A pier under a full moon, with the words: Live wallpapers for Windows and Linux">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="img/vitral.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/onest.woff2" as="font" type="font/woff2" crossorigin>
@@ -42,10 +42,10 @@
 </header>
 
 <main>
-  <section class="hero open" id="top" data-scene="lake">
+  <section class="hero open" id="top" data-scene="moonlit-pier">
     <div class="wrap">
       <h1 data-split>Live wallpapers for Windows and Linux</h1>
-      <p class="lead">They move with your music, answer your clicks and stop while you play. Free, open source, and running behind this page right now.</p>
+      <p class="lead">They move with your music and your mouse, and stop while you play. Free, open source, and running behind this page right now.</p>
 
       <div class="actions" data-actions>
         <a class="button" href="https://github.com/Vasitos/vitral/releases/latest/download/vitral-windows-x86_64.exe" data-file="exe">Download for Windows</a>
@@ -58,29 +58,26 @@
     <p class="hint" data-hint aria-hidden="true"></p>
   </section>
 
-  <section class="chapter open" data-scene="night-drive">
+  <section class="chapter open" data-scene="giants-shore">
     <div class="wrap">
-      <h2>Click it, and it reacts</h2>
-      <p>The car speeds up. The cat wakes up. The koi swim over to eat. Almost every wallpaper has something to touch, and your desktop icons stay on top.</p>
-      <button class="button" type="button" data-poke>Speed up the car</button>
+      <h2>A picture with depth</h2>
+      <p>Move the mouse and the view moves with it: what is near shifts more than what is far. The clouds drift and the water swells on their own.</p>
     </div>
   </section>
 
-  <section class="chapter right open" data-scene="city">
+  <section class="chapter right open" data-scene="lantern-alley">
     <div class="wrap">
       <h2>It follows whatever you listen to</h2>
-      <p>Vitral hears what your computer plays, from any program. Here the lit windows of each building are one band of the sound.</p>
+      <p>Vitral hears what your computer plays, from any program. Here the lanterns and the windows light up with the bass.</p>
       <button class="button" type="button" data-sound><span data-sound-label>Play music</span></button>
     </div>
   </section>
 
-  <section class="day open" data-scene="valley" data-day>
-    <div class="pin">
-      <div class="wrap">
-        <p class="clock" aria-hidden="true" data-clock>06:00</p>
-        <h2>The valley keeps your time of day</h2>
-        <p>Dawn, noon, sunset and stars, at the hour of your own clock. Keep scrolling and the day goes by.</p>
-      </div>
+  <section class="chapter open" data-scene="night-drive">
+    <div class="wrap">
+      <h2>Some answer your clicks</h2>
+      <p>This one is in the gallery of the panel: click it and the car speeds up. In the editor, anything in a wallpaper of yours can react to a click.</p>
+      <button class="button" type="button" data-poke>Speed up the car</button>
     </div>
   </section>
 
@@ -91,14 +88,14 @@
         <p>Cover the desktop with a window and that monitor stops drawing. Start a full-screen game, or let the processor or the graphics card get busy, and everything stops.</p>
         <button class="button" type="button" data-cover aria-pressed="false">Maximize the window</button>
         <dl class="facts">
-          <div><dt>Processor</dt><dd>Under 1% of one core</dd></div>
+          <div><dt>Processor</dt><dd>About 1% of one core</dd></div>
           <div><dt>Graphics card</dt><dd>About 1% of its time</dd></div>
-          <div><dt>Memory</dt><dd>50 to 130 MB</dd></div>
+          <div><dt>Memory</dt><dd>About 130 MB</dd></div>
         </dl>
-        <p class="fine">Measured with 0.5.0 on Linux at 1080p and 30 frames per second, with a GeForce RTX 5060 Ti. The system also caps the wallpaper at half a core.</p>
+        <p class="fine">Measured with 0.6.0 on Linux at 1080p and 30 frames per second, with a GeForce RTX 5060 Ti. The system also caps the wallpaper at half a core.</p>
       </div>
       <div class="desk" data-desk>
-        <img src="img/koi.webp" alt="" width="640" height="360" loading="lazy">
+        <img src="img/rainy-attic.webp" alt="" width="640" height="360" loading="lazy">
         <canvas aria-hidden="true"></canvas>
         <div class="pretend" aria-hidden="true"><b><i></i><i></i><i></i></b><span></span><span></span><span></span><span></span></div>
         <p class="meter" role="status" data-meter>Drawing</p>
@@ -108,31 +105,21 @@
 
   <section class="sheet gallery" id="wallpapers">
     <div class="wrap">
-      <h2>Eleven wallpapers come with it</h2>
+      <h2>Six wallpapers come with it</h2>
       <p>Four more are one click away in the gallery of the panel, next to the ones other people share.</p>
       <ul class="wall">
-        <li class="lake"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/lake.webp"><img src="gif/lake.gif" alt="An aurora over a mountain lake at night" width="480" height="270" loading="lazy" decoding="async"></picture>
-          <div><h3>Aurora lake</h3><p>The aurora grows with the music.</p><button type="button" data-try="lake">Try it<span class="visually-hidden"> behind this page: Aurora lake</span></button></div></li>
-        <li class="comet"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/comet.webp"><img src="gif/comet.gif" alt="A cartoon horse runs in a night stadium" width="480" height="270" loading="lazy" decoding="async"></picture>
-          <div><h3>Comet, night race</h3><p>The pace of the song sets the gait.</p></div></li>
-        <li class="cyberpunk"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/cyberpunk.webp"><img src="gif/cyberpunk.gif" alt="A synthwave sun with a clock" width="480" height="270" loading="lazy" decoding="async"></picture>
-          <div><h3>Cyberpunk night</h3><p>The clock, and bars that follow the music.</p></div></li>
-        <li class="city"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/city.webp"><img src="gif/city.gif" alt="A neon city reflected on a wet street" width="480" height="270" loading="lazy" decoding="async"></picture>
-          <div><h3>City in the rain</h3><p>Click the sky for lightning.</p><button type="button" data-try="city">Try it<span class="visually-hidden"> behind this page: City in the rain</span></button></div></li>
-        <li class="shrine"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/shrine.webp"><img src="gif/shrine.gif" alt="A torii in front of a full moon" width="480" height="270" loading="lazy" decoding="async"></picture>
-          <div><h3>Shrine of petals</h3><p>Petals fall to the beat.</p><button type="button" data-try="shrine">Try it<span class="visually-hidden"> behind this page: Shrine of petals</span></button></div></li>
-        <li class="jellyfish"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/jellyfish.webp"><img src="gif/jellyfish.gif" alt="Glowing jellyfish in deep water" width="480" height="270" loading="lazy" decoding="async"></picture>
-          <div><h3>Jellyfish</h3><p>Each one glows with its own notes.</p><button type="button" data-try="jellyfish">Try it<span class="visually-hidden"> behind this page: Jellyfish</span></button></div></li>
-        <li class="black-hole"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/black-hole.webp"><img src="gif/black-hole.gif" alt="A black hole with a glowing disk" width="480" height="270" loading="lazy" decoding="async"></picture>
-          <div><h3>Black hole</h3><p>Every ring is a band of the sound.</p><button type="button" data-try="black-hole">Try it<span class="visually-hidden"> behind this page: Black hole</span></button></div></li>
-        <li class="koi"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/koi.webp"><img src="gif/koi.gif" alt="Koi swim between lily pads" width="480" height="270" loading="lazy" decoding="async"></picture>
-          <div><h3>Koi pond</h3><p>Click the water to feed them.</p><button type="button" data-try="koi">Try it<span class="visually-hidden"> behind this page: Koi pond</span></button></div></li>
-        <li class="valley"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/valley.webp"><img src="gif/valley.gif" alt="A valley from dawn to night" width="480" height="270" loading="lazy" decoding="async"></picture>
-          <div><h3>Valley of the hours</h3><p>Its light follows your clock.</p><button type="button" data-try="valley">Try it<span class="visually-hidden"> behind this page: Valley of the hours</span></button></div></li>
-        <li class="window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/window.webp"><img src="gif/window.gif" alt="A cat sleeps by a window on a rainy night" width="480" height="270" loading="lazy" decoding="async"></picture>
-          <div><h3>Rainy window</h3><p>Click the cat and it wakes up.</p><button type="button" data-try="window">Try it<span class="visually-hidden"> behind this page: Rainy window</span></button></div></li>
-        <li class="tide"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/tide.webp"><img src="gif/tide.gif" alt="The sun sets over the sea" width="480" height="270" loading="lazy" decoding="async"></picture>
-          <div><h3>Evening tide</h3><p>Click the sea and a dolphin jumps.</p><button type="button" data-try="tide">Try it<span class="visually-hidden"> behind this page: Evening tide</span></button></div></li>
+        <li class="lead"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/moonlit-pier.webp"><img src="gif/moonlit-pier.gif" alt="Someone in a red cloak at the end of a pier, under a full moon and a cherry tree" width="720" height="405" loading="lazy" decoding="async"></picture>
+          <div><h3>Moonlit pier</h3><p>Petals and fireflies over a lake at night.</p><button type="button" data-try="moonlit-pier">Try it<span class="visually-hidden"> behind this page: Moonlit pier</span></button></div></li>
+        <li><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/crimson-field.webp"><img src="gif/crimson-field.gif" alt="A swordsman in a red field, in front of a torii and a huge setting sun" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Crimson field</h3><p>Wind, embers and maple leaves at sunset.</p><button type="button" data-try="crimson-field">Try it<span class="visually-hidden"> behind this page: Crimson field</span></button></div></li>
+        <li><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/giants-shore.webp"><img src="gif/giants-shore.gif" alt="An astronaut sits by a lake on another world, under a giant planet" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Giant’s shore</h3><p>Stardust, and clouds that drift.</p><button type="button" data-try="giants-shore">Try it<span class="visually-hidden"> behind this page: Giant’s shore</span></button></div></li>
+        <li><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/lantern-alley.webp"><img src="gif/lantern-alley.gif" alt="Someone with an umbrella in a wet alley full of paper lanterns" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Lantern alley</h3><p>The rain falls, and the lights follow the bass.</p><button type="button" data-try="lantern-alley">Try it<span class="visually-hidden"> behind this page: Lantern alley</span></button></div></li>
+        <li><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/lost-falls.webp"><img src="gif/lost-falls.gif" alt="An old temple between waterfalls, and a boat on a green lake" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Lost falls</h3><p>The water never stops falling.</p><button type="button" data-try="lost-falls">Try it<span class="visually-hidden"> behind this page: Lost falls</span></button></div></li>
+        <li><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/rainy-attic.webp"><img src="gif/rainy-attic.gif" alt="A cat looks at the city from a desk by a round window, on a rainy night" width="480" height="270" loading="lazy" decoding="async"></picture>
+          <div><h3>Rainy attic</h3><p>Drops slide down the window.</p><button type="button" data-try="rainy-attic">Try it<span class="visually-hidden"> behind this page: Rainy attic</span></button></div></li>
       </ul>
     </div>
   </section>
@@ -141,7 +128,7 @@
     <div class="wrap">
       <h2>Make your own in the editor</h2>
       <p>Drop in images, GIF or video. Add rain, a clock, music bars or things to click. Then share it as one file.</p>
-      <img class="shot" src="img/editor.webp" alt="The Vitral editor: layers on the left, a synthwave sunset with a clock in the middle, and settings on the right" width="1242" height="791" loading="lazy">
+      <img class="shot" src="img/editor.webp" alt="The Vitral editor: layers on the left, a swordsman in a red field in the middle, and settings on the right" width="1242" height="791" loading="lazy">
     </div>
   </section>
 
