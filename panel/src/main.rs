@@ -676,7 +676,7 @@ impl Panel {
         t.card(ui, |ui| {
             t.toggle_row(ui, tr!("Dance to the music"), tr!("Listens to what your speakers play, never the microphone."), &mut self.config.music);
             ui.separator();
-            t.toggle_row(ui, tr!("Respond to clicks"), tr!("The interactive areas of the wallpaper, like the water in the lake."), &mut self.config.clicks);
+            t.toggle_row(ui, tr!("Respond to clicks"), tr!("The interactive areas of the wallpaper."), &mut self.config.clicks);
             if Os::DRAWS_ICONS {
                 ui.separator();
                 t.toggle_row(ui, tr!("Desktop icons"), tr!("Shows what is in your Desktop folder."), &mut self.config.icons);

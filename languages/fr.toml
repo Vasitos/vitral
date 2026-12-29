@@ -417,7 +417,7 @@
 "the graphics card does not offer OpenGL ES 3" = "la carte graphique ne propose pas OpenGL ES 3"
 "the image is too big: {0}x{1}" = "l'image est trop grande : {0}x{1}"
 "the images of the wallpaper take more than {0} MB" = "les images du fond dépassent {0} Mo"
-"The interactive areas of the wallpaper, like the water in the lake." = "Les zones interactives du fond, comme l'eau du lac."
+"The interactive areas of the wallpaper." = "Les zones interactives du fond."
 "The mouse works as it does on the desktop" = "La souris agit comme sur le bureau"
 "The music the preview pretends to hear" = "La musique que l'aperçu imagine"
 "The name of a font installed on your computer." = "Le nom d'une police installée sur votre ordinateur."

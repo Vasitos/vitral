@@ -40,7 +40,7 @@ Screenshot 'panel' | Out-Null
 if ($panel.HasExited) { throw 'The panel closed by itself' }
 Get-Content "$env:TEMP/vitral.status"
 if (-not (Get-Process vitral -ErrorAction SilentlyContinue)) { throw 'The wallpaper is not on' }
-foreach ($c in @(@('wallpapers', 11), @('pieces', 14))) {
+foreach ($c in @(@('wallpapers', 6), @('pieces', 14))) {
   $n = (Get-ChildItem "$env:APPDATA/vitral/$($c[0])").Count
   if ($n -ne $c[1]) { throw "$n $($c[0]) were copied, and there are $($c[1])" }
 }
@@ -57,7 +57,7 @@ for ($x = 10; $x -lt $before.Width; $x += 40) { for ($y = 10; $y -lt $before.Hei
 # Another wallpaper with the engine on, and a click in the middle of the desktop.
 $env:VITRAL_GALLERY = 'file:///' + ((Resolve-Path gallery).Path -replace '\\', '/')
 if ((& $app/vitral.exe get silk) -ne 'silk') { throw 'The gallery does not install' }
-& $app/vitral.exe use black-hole
+& $app/vitral.exe use crimson-field
 Start-Sleep 6
 Add-Type -Name Mouse -Namespace Test -MemberDefinition '
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
